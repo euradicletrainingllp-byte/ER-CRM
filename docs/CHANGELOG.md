@@ -507,3 +507,10 @@
 - Added 'PO Link(s)' column to PO Tracker Excel export (multiple links newline-separated).
 - Files: src/pages/POTracker.jsx
 - Manual setup: none
+
+## 2026-12-03 — Solutioning dashboard: recent activity sections
+- After "Monthly Solution Items Status & Pace": Last 7 Days progress KPI row (added, top programs, % customization, value, journey share).
+- New cards: Solutions Shared · 15d (by Date of Submission to Client / Sol team; revisions count again), Wins · 7d, Lost · 7d — count, revenue, client/topic list, drill-down.
+- New Solution Tracker field "Status Date": auto-stamped with today when BD Status turns Won/Lost, kept while unchanged, cleared when reopened.
+- Files: src/components/SolLiveDashboard.jsx, src/components/proposalData.js, src/services/api.js, src/components/erdDashboard.css
+- Manual setup pending: add "Status Date" column to the Solution Tracker Excel table; map 'Status Date' in the Solution CRUD flow's create + update actions. Existing Won/Lost rows stay blank until dated by hand.

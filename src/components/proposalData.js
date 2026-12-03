@@ -153,6 +153,8 @@ export function buildProposalLines(solutions, { industryOf } = {}) {
         bdNo: clean(anchor.bdSNo),   // this version's own BD S No
         date,
         undated: !date,
+        shareDate: toISODate(fl('submissionToClient')) || toISODate(fl('submissionBySolTeam')),   // this version sent to the client
+        statusDate: isLatest ? toISODate(clean(anchor.statusDate) || f('statusDate')) : '',      // day BD Status turned Won / Lost
         // A line with no date at all is counted in the current FY (a recent BD line still being filled in)
         fy: date ? fyStartOf(date) : CURRENT_FY,
         quotedValue,

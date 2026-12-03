@@ -955,6 +955,7 @@ async function fetchSolutionTracker() {
              : Array.isArray(data)        ? data
              : []).map(withDecodedKeys);
   _lastSolutionRaw = rows;
+  _statusBySno = new Map(rows.map((r, i) => [String(getField(r, 'S No', 'S_No', 'SNo', 'sno') ?? i + 1), String(getField(r, 'BD Status', 'BD_Status', 'bdStatus') ?? '').trim()]));
   return rows.map((r, i) => ({
     id:                  i + 1,
     sno:                 getField(r, 'S No', 'S_No', 'SNo', 'sno') ?? i + 1,
@@ -973,6 +974,7 @@ async function fetchSolutionTracker() {
     programTopic:        getField(r, 'Program Topic', 'Program_Topic', 'programTopic') ?? '',
     proposalVersion:     getField(r, 'Proposal Version', 'Proposal_Version', 'proposalVersion') ?? '',
     bdStatus:            getField(r, 'BD Status', 'BD_Status', 'bdStatus') ?? '',
+    statusDate:          formatDate(getField(r, 'Status Date', 'Status_Date', 'statusDate')),
     bdProposalValue:     getField(r, 'BD Proposal Value', 'BD_Proposal_Value', 'bdProposalValue') ?? '',
     solutionTopic:       getField(r, 'Solution Topic', 'Solution_Topic', 'solutionTopic') ?? '',
     solutionMonth:       monthLabel(getField(r, 'Solution Month', 'Solution_Month', 'solutionMonth')),
@@ -994,6 +996,19 @@ async function fetchSolutionTracker() {
     // Headcount, batches, price per batch, total cost, participant profile, comments, POC details
     ...bdExtraRead(r),
   })).filter(r => r.proposalId);
+}
+
+// Status Date (3 Dec 2026): stamped with today when BD Status turns Won / Lost, kept while the status stays
+// the same, cleared when the proposal goes back to open. Rows already Won / Lost without a date stay blank.
+let _statusBySno = new Map();
+const isDecided = s => /won|closed|confirm|converted|lost|drop|reject|declin|cancel/i.test(String(s || ''));
+const todayLocal = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+function statusDateFor(rowData, sno) {
+  if (!isDecided(rowData.bdStatus)) return '';
+  const prev = sno != null && sno !== '' ? _statusBySno.get(String(sno)) : undefined;
+  if (prev == null) return rowData.statusDate || todayLocal();                       // new row
+  const same = prev.toLowerCase() === String(rowData.bdStatus).trim().toLowerCase();
+  return same ? (rowData.statusDate || '') : todayLocal();
 }
 
 export async function addSolutionRow(rowData) {
@@ -1024,6 +1039,7 @@ export async function addSolutionRow(rowData) {
     'Proposal V1 Link2':                rowData.proposalV1Link      || '',
     ...submissionFields(rowData.submissionToClient),
     'Ops Checklist':                    rowData.opsChecklist        || '',
+    'Status Date':                      statusDateFor(rowData, null),
     ...bdExtraSend(rowData),   // new BD columns (never "Total Cost of Proposal" — Excel formula)
   });
 }
@@ -1058,6 +1074,7 @@ export async function updateSolutionRow(sno, rowData) {
     'Proposal V1 Link2':                rowData.proposalV1Link      || '',
     ...submissionFields(rowData.submissionToClient),
     'Ops Checklist':                    rowData.opsChecklist        || '',
+    'Status Date':                      statusDateFor(rowData, sno),
     ...bdExtraSend(rowData),   // new BD columns (never "Total Cost of Proposal" — Excel formula)
   });
 }

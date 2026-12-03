@@ -229,6 +229,50 @@ export default function SolLiveDashboard({ solutions, refreshing }) {
     return { uniq, revised, programs, los, typed, cust: cnt(/custom/i), newC: cnt(/new/i), std: cnt(/standard/i) };
   }, [rawItems, items, latest, scoped, scope]);   // eslint-disable-line react-hooks/exhaustive-deps
   const naCount = scoped.filter(p => !(p.value > 0) && p.valueNA).length;
+  /* ── Recent activity (3 Dec 2026): progress last 7 days · shared last 15 days · won / lost last 7 days ── */
+  const recent = useMemo(() => {
+    const since = n => { const d = new Date(`${todayISO}T00:00:00`); d.setDate(d.getDate() - (n - 1)); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    const within = n => d => !!d && d >= since(n) && d <= todayISO;
+    const in7 = within(7), in15 = within(15);
+    const byValue = l => [...l].sort((a, b) => (b.value || 0) - (a.value || 0));
+    const p7 = latestBase.filter(p => in7(p.date));
+    const typed = p7.filter(p => clean(p.customization));
+    const progs = new Map(); latest.filter(p => in7(p.date)).forEach(p => { const v = clean(p.topic); if (!v) return; const k = keyOf(v); const g = progs.get(k) || { label: v, list: [] }; g.list.push(p); progs.set(k, g); });
+    const journeyOf = p7.filter(p => clean(p.engagementType));
+    return {
+      from7: since(7), from15: since(15),
+      p7, st7: stat(p7), programs: [...progs.values()].sort((a, b) => b.list.length - a.list.length),
+      typed, cust: typed.filter(p => /custom/i.test(p.customization)).length,
+      journey: { n: journeyOf.filter(p => /journey/i.test(p.engagementType)).length, of: journeyOf.length },
+      // every send counts — a revised version (V2, V3 …) sent again shows again
+      shared: byValue((isItem ? rawItems : lines).filter(p => in15(p.shareDate))),
+      won: byValue(latestBase.filter(p => p.pipeline === 'closed' && in7(p.statusDate))),
+      lost: byValue(latestBase.filter(p => p.pipeline === 'lost' && in7(p.statusDate))),
+    };
+  }, [latestBase, latest, rawItems, lines, isItem]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const dm = iso => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '');
+  const RecentCard = ({ title, tone, list, dateOf, how, empty }) => {
+    const total = list.reduce((t, p) => t + (p.value || 0), 0);
+    const row = p => ({ ...pi(p), right: `${p.value ? L(p.value) : 'no value'} · ${dm(dateOf(p))}` });
+    return (
+      <div className="card flex-card fr-card"><h3>{title}</h3>
+        <div className="fr-tiles" style={{ gridTemplateColumns: '1fr 1fr' }}>
+          <div className={`fr-tile sl-click ${tone}`} onClick={() => show(title, () => list.map(row), how)}><div className="fr-tile-lb">{UC}</div><div className="fr-tile-vl">{list.length}</div></div>
+          <div className={`fr-tile ${tone}`}><div className="fr-tile-lb">Revenue</div><div className="fr-tile-vl">{total ? L(total) : '--'}</div></div>
+        </div>
+        <div className="s-scroll" style={{ maxHeight: 260 }}>
+          {list.map(p => (
+            <div key={p.key} className="sl-old sl-click" onClick={() => show(`${p.client || p.id} · ${p.id}`, [row(p)], how)}>
+              <div><b>{p.client || p.id}</b><span>{p.topic || '—'} · {p.id} V{p.version}{p.version > 1 ? ' · revised' : ''} · {dm(dateOf(p))}</span></div>
+              <em>{p.value ? L(p.value) : '--'}</em>
+            </div>
+          ))}
+          {list.length === 0 && <div className="erd-empty">{empty}</div>}
+        </div>
+      </div>
+    );
+  };
+
   const top3 = g => g.slice(0, 3).map(x => `${x.label} (${x.list.length})`).join(' · ') || 'none recorded';
 
 
@@ -269,6 +313,29 @@ export default function SolLiveDashboard({ solutions, refreshing }) {
 
       <div className="cg c1">
         <ProposalStatusPace {...solPace} unit="item" valueName="Solution Value" itemOf={pi} />
+      </div>
+
+      <div className="s-band"><span className="s-band-tag bd">Last 7 Days</span><span className="s-band-txt">Progress · {dm(recent.from7)} – {dm(todayISO)} · {Us} by proposal date, latest version</span></div>
+      <div className="kg g5">
+        <Kpi tone="tl" label="Solutions Added · 7d" list={() => recent.p7.map(pi)} value={recent.st7.n}
+          sub={`${recent.st7.open} in process · ${recent.st7.won} won · ${recent.st7.lost} lost`} how={`${UC} (latest version) whose proposal date falls in the last 7 days.`} />
+        <Kpi tone="nv" label="Top Programs · 7d" list={() => recent.programs.slice(0, 3).flatMap(g => g.list).map(pi)} value={recent.programs[0]?.label || '--'}
+          sub={top3(recent.programs)} how="Program Topic ranked by number of proposals (latest version) dated in the last 7 days." />
+        <Kpi tone="gd" label="% Customization · 7d" list={() => recent.typed.filter(p => /custom/i.test(p.customization)).map(pi)} value={pct(recent.cust, recent.typed.length) != null ? `${pct(recent.cust, recent.typed.length)}%` : '--'}
+          sub={`${recent.cust} customized of ${recent.typed.length}`} how={`${UC} whose Program Type is Customized ÷ ${Us} with a Program Type · last 7 days.`} />
+        <Kpi tone="nv" label="Value Added · 7d" list={() => recent.p7.filter(p => p.value > 0).sort((a, b) => b.value - a.value).map(pi)} value={recent.st7.value ? L(recent.st7.value) : '--'}
+          sub={recent.st7.avg ? `avg ${L(recent.st7.avg)}` : 'no values yet'} how={`Total Solution Value of ${Us} (latest version) dated in the last 7 days.`} />
+        <Kpi tone="rd" label="Journey Share · 7d" list={() => recent.p7.filter(p => /journey/i.test(p.engagementType)).map(pi)} value={pct(recent.journey.n, recent.journey.of) != null ? `${pct(recent.journey.n, recent.journey.of)}%` : '--'}
+          sub={`${recent.journey.n} of ${recent.journey.of} ${Us}`} how={`${UC} whose Engagement Type is a learning journey ÷ ${Us} with an Engagement Type · last 7 days.`} />
+      </div>
+
+      <div className="cg c3">
+        <RecentCard title="Solutions Shared · Last 15 Days" tone="w1" list={recent.shared} dateOf={p => p.shareDate} empty={`Nothing sent to clients since ${dm(recent.from15)}`}
+          how="Each version sent to the client in the last 15 days (Date of Submission to Client, else by Sol team). A revised version sent again counts again." />
+        <RecentCard title="Wins · Last 7 Days" tone="ok" list={recent.won} dateOf={p => p.statusDate} empty={`No wins since ${dm(recent.from7)}`}
+          how="Latest version whose BD Status turned Won in the last 7 days (Status Date, stamped when the status is saved)." />
+        <RecentCard title="Lost · Last 7 Days" tone="a2" list={recent.lost} dateOf={p => p.statusDate} empty={`No losses since ${dm(recent.from7)}`}
+          how="Latest version whose BD Status turned Lost in the last 7 days (Status Date, stamped when the status is saved). Replaced older versions are not counted." />
       </div>
 
       <div className="s-band"><span className="s-band-tag bd">Win Analysis</span><span className="s-band-txt">What we win · {scopeName} · {Us}, latest version of each proposal</span></div>
