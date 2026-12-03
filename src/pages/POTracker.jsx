@@ -144,7 +144,7 @@ export default function POTracker({ onRefreshed }) {
           <select className="form-input" style={{ width: 160 }} value={st} onChange={e => setSt(e.target.value)}>{['All', ...PO_STATUS].map(s => <option key={s}>{s}</option>)}</select>
           <div style={{ flex: 1 }} />
           <ExportButton page="po" filename="PO Tracker" sheetName="POs" rows={() => list}
-            columns={[['PO ID', 'poId'], ['PO Number', 'poNumber'], ['Client', 'client'], ['PO Date', 'poDate'], ['Received', 'receivedDate'], ['Value', 'value'], ['Used (delivered)', r => r.u.used], ['Booked', r => r.u.booked], ['Balance', r => r.u.balance], ['Status', 'shown'], ['Valid To', 'validTo'], ['Engagement Index', 'indexes'], ['Proposal ID', 'proposalId'], ['Scope', 'scope']].map(([label, g]) => ({ label, get: typeof g === 'function' ? g : r => r[g] }))} />
+            columns={[['PO ID', 'poId'], ['PO Number', 'poNumber'], ['Client', 'client'], ['PO Date', 'poDate'], ['Received', 'receivedDate'], ['Value', 'value'], ['Used (delivered)', r => r.u.used], ['Booked', r => r.u.booked], ['Balance', r => r.u.balance], ['Status', 'shown'], ['Valid To', 'validTo'], ['Engagement Index', 'indexes'], ['Proposal ID', 'proposalId'], ['Scope', 'scope'], ['PO Link(s)', r => splitLinks(r.link).join('\n')]].map(([label, g]) => ({ label, get: typeof g === 'function' ? g : r => r[g] }))} />
           {canCreate('po') && <button className="btn btn-cta" onClick={() => setForm({ ...EMPTY })}>+ New PO</button>}
         </div>
         <div className="table-wrap"><table>

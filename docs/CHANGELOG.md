@@ -502,3 +502,8 @@
 - Collected: cancelled excluded; % = of Price + GST invoiced in the period.
 - Unchanged: list filters (FY/month by start date), card click filters, Not Billed card.
 - Files: src/pages/FinanceTracker.jsx, src/styles/index.css. Manual setup: none.
+
+## 2026-12-03 — PO Tracker export: PO links
+- Added 'PO Link(s)' column to PO Tracker Excel export (multiple links newline-separated).
+- Files: src/pages/POTracker.jsx
+- Manual setup: none
