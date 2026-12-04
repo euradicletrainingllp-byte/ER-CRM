@@ -136,21 +136,23 @@ export default function POTracker({ onRefreshed }) {
 
   return (
     <div>
-      <div className="kpi-grid">
+      <div style={{ position: 'sticky', top: -16, zIndex: 50, background: 'var(--bg)', margin: '-16px 0 0', padding: '16px 0 12px' }}>
+      <div className="kpi-grid" style={{ marginBottom: 12 }}>
         <div className="kpi-card accent" onClick={() => setSt('Active')} style={{ cursor: 'pointer' }}><div className="kpi-label">Active POs</div><div className="kpi-value">{rows.filter(r => r.shown === 'Active').length}</div><div className="kpi-sub">{expiring} expiring ≤ 30 days · {near} ≥ 90% used</div></div>
         <div className="kpi-card"><div className="kpi-label">PO Value</div><div className="kpi-value">{inr(k.value)}</div><div className="kpi-sub">{list.length} PO(s) shown</div></div>
         <div className="kpi-card blue"><div className="kpi-label">Used</div><div className="kpi-value">{inr(k.used)}</div><div className="kpi-sub">{k.value ? Math.round((k.used / k.value) * 100) : 0}% of value · delivered · {inr(k.booked)} booked</div></div>
         <div className="kpi-card green"><div className="kpi-label">Balance</div><div className="kpi-value">{inr(k.value - k.used - k.booked)}</div><div className="kpi-sub">Value − used (delivered) − booked</div></div>
       </div>
-      <div className="card">
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
+      <div className="card" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 0 }}>
           <input className="form-input" style={{ flex: '1 1 240px', maxWidth: 360 }} placeholder="Search PO, client, scope, Index…" value={q} onChange={e => setQ(e.target.value)} />
           <select className="form-input" style={{ width: 160 }} value={st} onChange={e => setSt(e.target.value)}>{['All', ...PO_STATUS].map(s => <option key={s}>{s}</option>)}</select>
           <div style={{ flex: 1 }} />
           <ExportButton page="po" filename="PO Tracker" sheetName="POs" rows={() => list}
             columns={[['PO ID', 'poId'], ['PO Number', 'poNumber'], ['Client', 'client'], ['PO Date', 'poDate'], ['Received', 'receivedDate'], ['Value', 'value'], ['Used (delivered)', r => r.u.used], ['Booked', r => r.u.booked], ['Balance', r => r.u.balance], ['Status', 'shown'], ['Valid To', 'validTo'], ['EG IDs', r => [...new Set(r.u.rows.map(e => e.egId).filter(Boolean))].join(', ')], ['Proposal ID', 'proposalId'], ['Scope', 'scope'], ['PO Link(s)', r => splitLinks(r.link).join('\n')]].map(([label, g]) => ({ label, get: typeof g === 'function' ? g : r => r[g] }))} />
           {canCreate('po') && <button className="btn btn-cta" onClick={() => setForm({ ...EMPTY })}>+ New PO</button>}
-        </div>
+      </div>
+      </div>
+      <div className="card">
         <div className="table-wrap"><table>
           <thead><tr><th>PO</th><th>Client</th><th>Received</th><th>Valid To</th><th style={{ textAlign: 'right' }}>Value</th><th style={{ minWidth: 220 }}>Used / Booked / Balance</th><th>Engagements</th><th>Status</th><th /></tr></thead>
           <tbody>

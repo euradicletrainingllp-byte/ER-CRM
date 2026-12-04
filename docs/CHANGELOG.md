@@ -525,3 +525,4 @@
 - PO export: "Engagement Index" column replaced by "EG IDs" (unique EG IDs of linked engagements).
 - New card under PO table: Delivered engagements (status = Delivered) not linked to any PO; follows search box; own export (EG ID, client, program, dates, price).
 - Files: src/pages/POTracker.jsx. No manual setup.
+- 2026-12-04: PO Tracker KPI cards + search/filter bar now sticky (top of page-content); table and unlinked card scroll beneath. File: src/pages/POTracker.jsx.
