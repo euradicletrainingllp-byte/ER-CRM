@@ -514,3 +514,14 @@
 - New Solution Tracker field "Status Date": auto-stamped with today when BD Status turns Won/Lost, kept while unchanged, cleared when reopened.
 - Files: src/components/SolLiveDashboard.jsx, src/components/proposalData.js, src/services/api.js, src/components/erdDashboard.css
 - Manual setup pending: add "Status Date" column to the Solution Tracker Excel table; map 'Status Date' in the Solution CRUD flow's create + update actions. Existing Won/Lost rows stay blank until dated by hand.
+
+## 2026-12-04 — Solution dashboard: Win Analysis 7-day toggle
+- Added "Overall / Last 7 Days" toggle on the Win Analysis band (SolLiveDashboard).
+- Last 7 Days = latest-version items/proposals whose Proposal Date falls in today−6 → today; applies to What We Win and Industry × Development Category heatmap.
+- Band subtitle, empty states and drill-down notes show "last 7 days" when active.
+- Files: src/components/SolLiveDashboard.jsx, src/components/erdDashboard.css. No manual setup.
+
+## 2026-12-04 — PO Tracker
+- PO export: "Engagement Index" column replaced by "EG IDs" (unique EG IDs of linked engagements).
+- New card under PO table: Delivered engagements (status = Delivered) not linked to any PO; follows search box; own export (EG ID, client, program, dates, price).
+- Files: src/pages/POTracker.jsx. No manual setup.

@@ -229,6 +229,8 @@
 .erd .sl-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
 .erd .sl-tabs{display:flex;gap:4px;flex-wrap:wrap;margin:2px 0 10px}
 .erd .sl-tabs button{padding:5px 11px;font-size:12px;font-weight:700;border-radius:7px;border:1px solid var(--e-border);background:#fff;color:var(--e-text2);cursor:pointer}
+.erd .sl-range{margin-left:auto}
+.erd .sl-range .sl-tabs{margin:0}
 .erd .sl-tabs button.on{background:#1B2A4A;border-color:#1B2A4A;color:#fff}
 .erd .sl-win{display:grid;grid-template-columns:minmax(150px,230px) 1fr 80px;gap:12px;align-items:center;padding:8px 6px;border-bottom:1px solid var(--e-tb)}
 .erd .sl-win.notrec{opacity:.7}

@@ -109,6 +109,10 @@ export default function POTracker({ onRefreshed }) {
     .sort((a, b) => String(b.receivedDate || b.poDate).localeCompare(String(a.receivedDate || a.poDate)));
   const act = list.filter(r => r.shown === 'Active');
   const k = { value: list.reduce((s, r) => s + (Number(r.value) || 0), 0), used: list.reduce((s, r) => s + r.u.used, 0), booked: list.reduce((s, r) => s + r.u.booked, 0) };
+  const linked = useMemo(() => new Set(pos.flatMap(p => splitIdx(p.indexes))), [pos]);
+  const unlinked = useMemo(() => ec.filter(e => e.engagementKey && /^delivered$/i.test(String(e.status || '').trim()) && !linked.has(String(e.engagementKey))
+    && (!q || `${e.company} ${e.topic} ${e.egId} ${e.engagementKey}`.toLowerCase().includes(q.toLowerCase())))
+    .sort((a, b) => String(b.startDate || '').localeCompare(String(a.startDate || ''))), [ec, linked, q]);
   const expiring = act.filter(r => r.left != null && r.left <= 30).length, near = act.filter(r => r.u.pct >= 90).length;
 
   const save = async f => {
@@ -144,7 +148,7 @@ export default function POTracker({ onRefreshed }) {
           <select className="form-input" style={{ width: 160 }} value={st} onChange={e => setSt(e.target.value)}>{['All', ...PO_STATUS].map(s => <option key={s}>{s}</option>)}</select>
           <div style={{ flex: 1 }} />
           <ExportButton page="po" filename="PO Tracker" sheetName="POs" rows={() => list}
-            columns={[['PO ID', 'poId'], ['PO Number', 'poNumber'], ['Client', 'client'], ['PO Date', 'poDate'], ['Received', 'receivedDate'], ['Value', 'value'], ['Used (delivered)', r => r.u.used], ['Booked', r => r.u.booked], ['Balance', r => r.u.balance], ['Status', 'shown'], ['Valid To', 'validTo'], ['Engagement Index', 'indexes'], ['Proposal ID', 'proposalId'], ['Scope', 'scope'], ['PO Link(s)', r => splitLinks(r.link).join('\n')]].map(([label, g]) => ({ label, get: typeof g === 'function' ? g : r => r[g] }))} />
+            columns={[['PO ID', 'poId'], ['PO Number', 'poNumber'], ['Client', 'client'], ['PO Date', 'poDate'], ['Received', 'receivedDate'], ['Value', 'value'], ['Used (delivered)', r => r.u.used], ['Booked', r => r.u.booked], ['Balance', r => r.u.balance], ['Status', 'shown'], ['Valid To', 'validTo'], ['EG IDs', r => [...new Set(r.u.rows.map(e => e.egId).filter(Boolean))].join(', ')], ['Proposal ID', 'proposalId'], ['Scope', 'scope'], ['PO Link(s)', r => splitLinks(r.link).join('\n')]].map(([label, g]) => ({ label, get: typeof g === 'function' ? g : r => r[g] }))} />
           {canCreate('po') && <button className="btn btn-cta" onClick={() => setForm({ ...EMPTY })}>+ New PO</button>}
         </div>
         <div className="table-wrap"><table>
@@ -170,6 +174,26 @@ export default function POTracker({ onRefreshed }) {
                   {canDelete('po') && <button className="btn btn-sm btn-secondary" onClick={() => remove(r)}>Delete</button>}
                 </td>
               </tr>); })}
+          </tbody>
+        </table></div>
+      </div>
+      <div className="card" style={{ marginTop: 16 }}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10 }}>
+          <h3 style={{ margin: 0 }}>Delivered engagements not linked to any PO ({unlinked.length})</h3>
+          <span style={{ fontSize: 12, color: 'var(--muted)' }}>{inr(unlinked.reduce((s, e) => s + (Number(e.price) || 0), 0))}</span>
+          <div style={{ flex: 1 }} />
+          <ExportButton page="po" filename="Unlinked Delivered Engagements" sheetName="Unlinked" rows={() => unlinked}
+            columns={[['EG ID', 'egId'], ['Client', 'company'], ['Program', 'topic'], ['Start Date', 'startDate'], ['End Date', 'endDate'], ['Price (INR)', 'price']].map(([label, g]) => ({ label, get: r => r[g] }))} />
+        </div>
+        <div className="table-wrap" style={{ maxHeight: 420, overflowY: 'auto' }}><table>
+          <thead><tr><th>EG ID</th><th>Client</th><th>Program</th><th>Start</th><th>End</th><th style={{ textAlign: 'right' }}>Price</th></tr></thead>
+          <tbody>
+            {unlinked.length === 0 && <tr><td colSpan={6} style={{ textAlign: 'center', color: 'var(--muted)', padding: 24 }}>Every delivered engagement is linked to a PO</td></tr>}
+            {unlinked.map(e => (
+              <tr key={e.engagementKey}>
+                <td><b>{e.egId || '—'}</b></td><td>{e.company}</td><td>{e.topic || '(No program)'}</td>
+                <td>{fmtD(e.startDate)}</td><td>{fmtD(e.endDate)}</td><td style={{ textAlign: 'right' }}>{inr(e.price)}</td>
+              </tr>))}
           </tbody>
         </table></div>
       </div>
