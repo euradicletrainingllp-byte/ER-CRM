@@ -544,3 +544,7 @@
 - Industry × Development Category card has its own "Overall / Last 7 Days" toggle (Proposal Date, today−6 → today).
 - The Win Analysis band toggle sets both cards; the heatmap toggle then overrides the heatmap only.
 - Files: src/components/SolLiveDashboard.jsx. No manual setup.
+
+## 2026-12-06 — PO status fix
+- "Fully Used" now shown only when delivered value >= PO value; a stale stored "Fully Used" with balance left shows Active (or Expired by date). Saving resets it.
+- Files: src/services/poApi.js, src/pages/POTracker.jsx

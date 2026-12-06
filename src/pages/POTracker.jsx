@@ -164,7 +164,7 @@ export default function POTracker({ onRefreshed }) {
       const isNew = !f.poId;
       const u = poUsage(f, ec);
       const rec = { ...f, poId: f.poId || nextPoId(fresh), createdBy: f.createdBy || me, used: u.used, balance: u.balance,
-        status: f.status === 'Active' && Number(f.value) > 0 && u.used >= Number(f.value) ? 'Fully Used' : f.status };
+        status: (f.status === 'Active' || f.status === 'Fully Used') && Number(f.value) > 0 ? (u.used >= Number(f.value) ? 'Fully Used' : 'Active') : f.status };
       if (isNew && fresh.some(p => p.poNumber && p.poNumber.trim().toLowerCase() === rec.poNumber.trim().toLowerCase())) throw new Error(`PO Number ${rec.poNumber} already exists.`);
       await (isNew ? addPO(rec) : updatePO(rec));
       setForm(null); await load();

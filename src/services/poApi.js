@@ -81,5 +81,6 @@ export function poStatus(po, u, today = new Date().toISOString().slice(0, 10)) {
   if (po.status === 'Closed') return 'Closed';
   if (u && Number(po.value) > 0 && u.used >= Number(po.value)) return 'Fully Used';
   if (po.validTo && po.validTo < today) return 'Expired';
-  return po.status || 'Active';
+  // "Fully Used" is derived from usage only — a stale stored value with balance left shows as Active
+  return !po.status || po.status === 'Fully Used' ? 'Active' : po.status;
 }
