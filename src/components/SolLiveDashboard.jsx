@@ -49,6 +49,7 @@ export default function SolLiveDashboard({ solutions, refreshing }) {
   const [unit, setUnit] = useState('item');           // 'item' = unique solution items · 'prop' = proposals (latest version / lines)
   const [scope, setScope] = useState('fy');          // 'fy' = this FY (YTD) · 'all' = every proposal in the tracker
   const [winDim, setWinDim] = useState('developmentCategory');
+  const [heatRange, setHeatRange] = useState('all');   // Heatmap own toggle: 'all' | '7d'
   const [winRange, setWinRange] = useState('all');   // Win Analysis: 'all' = current scope · '7d' = last 7 days (Proposal Date)
   const [drill, setDrill] = useState(null);           // { title, items, how } — tap any figure to list its proposals
   const show = (title, items, how) => setDrill({ title, items, how });
@@ -180,6 +181,10 @@ export default function SolLiveDashboard({ solutions, refreshing }) {
   const win7From = (() => { const d = new Date(`${todayISO}T00:00:00`); d.setDate(d.getDate() - 6); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
   const winScoped = useMemo(() => (winRange === '7d' ? latestBase.filter(p => !!p.date && p.date >= win7From && p.date <= todayISO) : scoped), [winRange, latestBase, scoped, win7From]);
   const winScopeName = winRange === '7d' ? 'last 7 days' : scopeName;
+  // Heatmap: own toggle; the band toggle sets both, this one overrides the heatmap only
+  const heat7 = heatRange === '7d';
+  const heatScoped = useMemo(() => (heat7 ? latestBase.filter(p => !!p.date && p.date >= win7From && p.date <= todayISO) : scoped), [heat7, latestBase, scoped, win7From]);
+  const heatScopeName = heat7 ? 'last 7 days' : scopeName;
   const winRows = useMemo(() => {
     const m = new Map();
     winScoped.forEach(p => { const lb = label(p[winDim]); const k = keyOf(lb); if (!m.has(k)) m.set(k, { label: lb, list: [] }); m.get(k).list.push(p); });
@@ -191,7 +196,7 @@ export default function SolLiveDashboard({ solutions, refreshing }) {
   /* ── Heatmap: Industry × Development Category ── */
   const heat = useMemo(() => {
     const rowsM = new Map(), colsM = new Map(), cells = new Map();
-    winScoped.forEach(p => {
+    heatScoped.forEach(p => {
       const r = label(p.industry), c = label(p.developmentCategory);
       rowsM.set(r, (rowsM.get(r) || 0) + 1); colsM.set(c, (colsM.get(c) || 0) + 1);
       const k = `${r}|${c}`; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(p);
@@ -200,7 +205,7 @@ export default function SolLiveDashboard({ solutions, refreshing }) {
     const rows = order(rowsM).slice(0, 12), cols = order(colsM).slice(0, 8);
     const max = Math.max(1, ...[...cells.values()].map(v => v.length));
     return { rows, cols, max, cell: (r, c) => { const l = cells.get(`${r}|${c}`) || []; return l.length ? { ...stat(l), list: l } : null; }, rowTot: r => rowsM.get(r) || 0 };
-  }, [winScoped]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [heatScoped]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── Pipeline age (open proposals, any date) ── */
   const age = useMemo(() => {
@@ -342,7 +347,7 @@ export default function SolLiveDashboard({ solutions, refreshing }) {
           how="Latest version whose BD Status turned Lost in the last 7 days (Status Date, stamped when the status is saved). Replaced older versions are not counted." />
       </div>
 
-      <div className="s-band"><span className="s-band-tag bd">Win Analysis</span><span className="s-band-txt">What we win · {winScopeName} · {Us}, latest version of each proposal</span><div className="sl-range"><Tabs value={winRange} options={[['all', 'Overall'], ['7d', 'Last 7 Days']]} onChange={setWinRange} /></div></div>
+      <div className="s-band"><span className="s-band-tag bd">Win Analysis</span><span className="s-band-txt">What we win · {winScopeName} · {Us}, latest version of each proposal</span><div className="sl-range"><Tabs value={winRange} options={[['all', 'Overall'], ['7d', 'Last 7 Days']]} onChange={v => { setWinRange(v); setHeatRange(v); }} /></div></div>
       <div className="cg c1">
         <div className="card"><div className="sl-head"><div><h3>What We Win</h3><div className="cs">{UC} by status and win rate</div></div><Tabs value={winDim} options={DIMS} onChange={setWinDim} /></div>
           {winRows.length === 0 ? <div className="erd-empty">No {Us} in {winScopeName}</div> : (
@@ -366,15 +371,15 @@ export default function SolLiveDashboard({ solutions, refreshing }) {
       </div>
 
       <div className="cg c1">
-        <div className="card"><h3>Industry × Development Category</h3><div className="cs">Where demand comes from · number = {Us}, shade = volume, dot = win rate (green ≥ 50% · amber 30–49% · red &lt; 30%) · {winScopeName}</div>
-          {heat.rows.length === 0 ? <div className="erd-empty">No {Us} in {winScopeName}</div> : (
+        <div className="card"><div className="sl-head"><div><h3>Industry × Development Category</h3><div className="cs">Where demand comes from · number = {Us}, shade = volume, dot = win rate (green ≥ 50% · amber 30–49% · red &lt; 30%) · {heatScopeName}</div></div><Tabs value={heat7 ? '7d' : 'all'} options={[['all', 'Overall'], ['7d', 'Last 7 Days']]} onChange={setHeatRange} /></div>
+          {heat.rows.length === 0 ? <div className="erd-empty">No {Us} in {heatScopeName}</div> : (
             <div className="sl-heat-wrap">
               <table className="sl-heat">
                 <thead><tr><th>Industry</th>{heat.cols.map(c => <th key={c} title={c}><span>{c}</span></th>)}<th className="tot">Total</th></tr></thead>
                 <tbody>{heat.rows.map(r => (
                   <tr key={r}><td className="rl" title={r}>{r}</td>
                     {heat.cols.map(c => { const x = heat.cell(r, c); const a = x ? 0.12 + 0.78 * (x.n / heat.max) : 0;
-                      return <td key={c} className={x ? 'sl-click' : ''} onClick={x ? () => show(`${r} × ${c}`, () => x.list.map(pi), `Proposals (latest version, ${winScopeName}) with Industry = ${r} and Development Category = ${c}.`) : undefined} style={x ? { background: `rgba(0,128,140,${a})`, color: a > 0.5 ? '#fff' : '#0D1B35' } : undefined}
+                      return <td key={c} className={x ? 'sl-click' : ''} onClick={x ? () => show(`${r} × ${c}`, () => x.list.map(pi), `Proposals (latest version, ${heatScopeName}) with Industry = ${r} and Development Category = ${c}.`) : undefined} style={x ? { background: `rgba(0,128,140,${a})`, color: a > 0.5 ? '#fff' : '#0D1B35' } : undefined}
                         title={x ? `${r} · ${c}\n${x.n} ${Us} · ${x.won} won · ${x.lost} lost${x.value ? ` · ${L(x.value)}` : ''}` : ''}>
                         {x ? <>{x.n}{x.rate != null && <i className={`sl-dot ${x.rate >= 50 ? 'hi' : x.rate >= 30 ? 'mid' : 'lo'}`} />}</> : ''}</td>; })}
                     <td className="tot">{heat.rowTot(r)}</td></tr>
