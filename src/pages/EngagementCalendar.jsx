@@ -445,7 +445,7 @@ const fmtDtShort = d => {
   return m ? `${m[1]}, ${m[2]} ${m[3]} ${m[4]}` : full;
 };
 
-function EngagementCard({ eng, onEdit, onDelete, canEditEng, highlight = false,
+export function EngagementCard({ eng, onEdit, onDelete, canEditEng, highlight = false,
   canAddOps = false, canAddCdt = false, inOps = false, inCdt = false, addingOps = false, addingCdt = false, onAddTo }) {
   const [open, setOpen] = useState(false);
   const sc = STATUS_COLORS[eng.status] || { bg: '#f1f5f9', color: '#475569' };

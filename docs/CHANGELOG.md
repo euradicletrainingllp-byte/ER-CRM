@@ -526,3 +526,21 @@
 - New card under PO table: Delivered engagements (status = Delivered) not linked to any PO; follows search box; own export (EG ID, client, program, dates, price).
 - Files: src/pages/POTracker.jsx. No manual setup.
 - 2026-12-04: PO Tracker KPI cards + search/filter bar now sticky (top of page-content); table and unlinked card scroll beneath. File: src/pages/POTracker.jsx.
+
+## 2026-12-06 — PO Tracker: period filter on unlinked engagements
+- "Delivered engagements not linked to any PO" card gets Month-wise / Calendar year / Financial year (Apr–Mar) filter on Start Date; dropdown shows count per period; total, list and export follow the filter.
+- Files: src/pages/POTracker.jsx
+- Manual setup: none
+
+## 2026-12-06 — PO Tracker: full filters + expandable engagements
+- PO list: Excel-style filter bar (Status, Client, Received FY/Year/Month/Month-Year, PO Date FY, Valid To, Utilisation, PO Value band, Flags, GST, Proposal ID, Engagement Status, Program, Consultant, Engagement FY, Created By). KPIs, table and exports follow filters. Active POs KPI sets Status=Active.
+- New "PO Engagements" export (one row per linked engagement); PO export gains FY, utilisation, programs, SPOC, remarks.
+- Each PO row expands (▶ or click the engagement count) into read-only Engagement Calendar cards.
+- Unlinked card: scope Delivered / All (excl. cancelled) + EC filter bar with FY; replaces the period dropdowns.
+- Files: src/pages/POTracker.jsx, src/pages/EngagementCalendar.jsx (EngagementCard exported)
+- Manual setup: none
+
+## 2026-12-06 — Solution dashboard: heatmap 7-day toggle
+- Industry × Development Category card has its own "Overall / Last 7 Days" toggle (Proposal Date, today−6 → today).
+- The Win Analysis band toggle sets both cards; the heatmap toggle then overrides the heatmap only.
+- Files: src/components/SolLiveDashboard.jsx. No manual setup.
