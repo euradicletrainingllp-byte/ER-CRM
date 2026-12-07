@@ -49,8 +49,6 @@ export default function SolLiveDashboard({ solutions, refreshing }) {
   const [unit, setUnit] = useState('item');           // 'item' = unique solution items · 'prop' = proposals (latest version / lines)
   const [scope, setScope] = useState('fy');          // 'fy' = this FY (YTD) · 'all' = every proposal in the tracker
   const [winDim, setWinDim] = useState('developmentCategory');
-  const [heatRange, setHeatRange] = useState('all');   // Heatmap own toggle: 'all' | '7d'
-  const [winRange, setWinRange] = useState('all');   // Win Analysis: 'all' = current scope · '7d' = last 7 days (Proposal Date)
   const [drill, setDrill] = useState(null);           // { title, items, how } — tap any figure to list its proposals
   const show = (title, items, how) => setDrill({ title, items, how });
   const prevFy = CURRENT_FY - 1;
@@ -178,25 +176,18 @@ export default function SolLiveDashboard({ solutions, refreshing }) {
   }, [scoped, prevBase]);
 
   /* ── What we win: by dimension ── */
-  const win7From = (() => { const d = new Date(`${todayISO}T00:00:00`); d.setDate(d.getDate() - 6); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
-  const winScoped = useMemo(() => (winRange === '7d' ? latestBase.filter(p => !!p.date && p.date >= win7From && p.date <= todayISO) : scoped), [winRange, latestBase, scoped, win7From]);
-  const winScopeName = winRange === '7d' ? 'last 7 days' : scopeName;
-  // Heatmap: own toggle; the band toggle sets both, this one overrides the heatmap only
-  const heat7 = heatRange === '7d';
-  const heatScoped = useMemo(() => (heat7 ? latestBase.filter(p => !!p.date && p.date >= win7From && p.date <= todayISO) : scoped), [heat7, latestBase, scoped, win7From]);
-  const heatScopeName = heat7 ? 'last 7 days' : scopeName;
   const winRows = useMemo(() => {
     const m = new Map();
-    winScoped.forEach(p => { const lb = label(p[winDim]); const k = keyOf(lb); if (!m.has(k)) m.set(k, { label: lb, list: [] }); m.get(k).list.push(p); });
+    scoped.forEach(p => { const lb = label(p[winDim]); const k = keyOf(lb); if (!m.has(k)) m.set(k, { label: lb, list: [] }); m.get(k).list.push(p); });
     return [...m.values()].map(g => ({ label: g.label, list: g.list, ...stat(g.list) })).sort((a, b) => (a.label === NR) - (b.label === NR) || b.n - a.n);
-  }, [winScoped, winDim]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [scoped, winDim]);   // eslint-disable-line react-hooks/exhaustive-deps
   const winMax = Math.max(1, ...winRows.map(r => r.n));
 
 
   /* ── Heatmap: Industry × Development Category ── */
   const heat = useMemo(() => {
     const rowsM = new Map(), colsM = new Map(), cells = new Map();
-    heatScoped.forEach(p => {
+    scoped.forEach(p => {
       const r = label(p.industry), c = label(p.developmentCategory);
       rowsM.set(r, (rowsM.get(r) || 0) + 1); colsM.set(c, (colsM.get(c) || 0) + 1);
       const k = `${r}|${c}`; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(p);
@@ -205,7 +196,7 @@ export default function SolLiveDashboard({ solutions, refreshing }) {
     const rows = order(rowsM).slice(0, 12), cols = order(colsM).slice(0, 8);
     const max = Math.max(1, ...[...cells.values()].map(v => v.length));
     return { rows, cols, max, cell: (r, c) => { const l = cells.get(`${r}|${c}`) || []; return l.length ? { ...stat(l), list: l } : null; }, rowTot: r => rowsM.get(r) || 0 };
-  }, [heatScoped]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [scoped]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── Pipeline age (open proposals, any date) ── */
   const age = useMemo(() => {
@@ -238,50 +229,6 @@ export default function SolLiveDashboard({ solutions, refreshing }) {
     return { uniq, revised, programs, los, typed, cust: cnt(/custom/i), newC: cnt(/new/i), std: cnt(/standard/i) };
   }, [rawItems, items, latest, scoped, scope]);   // eslint-disable-line react-hooks/exhaustive-deps
   const naCount = scoped.filter(p => !(p.value > 0) && p.valueNA).length;
-  /* ── Recent activity (3 Dec 2026): progress last 7 days · shared last 15 days · won / lost last 7 days ── */
-  const recent = useMemo(() => {
-    const since = n => { const d = new Date(`${todayISO}T00:00:00`); d.setDate(d.getDate() - (n - 1)); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-    const within = n => d => !!d && d >= since(n) && d <= todayISO;
-    const in7 = within(7), in15 = within(15);
-    const byValue = l => [...l].sort((a, b) => (b.value || 0) - (a.value || 0));
-    const p7 = latestBase.filter(p => in7(p.date));
-    const typed = p7.filter(p => clean(p.customization));
-    const progs = new Map(); latest.filter(p => in7(p.date)).forEach(p => { const v = clean(p.topic); if (!v) return; const k = keyOf(v); const g = progs.get(k) || { label: v, list: [] }; g.list.push(p); progs.set(k, g); });
-    const journeyOf = p7.filter(p => clean(p.engagementType));
-    return {
-      from7: since(7), from15: since(15),
-      p7, st7: stat(p7), programs: [...progs.values()].sort((a, b) => b.list.length - a.list.length),
-      typed, cust: typed.filter(p => /custom/i.test(p.customization)).length,
-      journey: { n: journeyOf.filter(p => /journey/i.test(p.engagementType)).length, of: journeyOf.length },
-      // every send counts — a revised version (V2, V3 …) sent again shows again
-      shared: byValue((isItem ? rawItems : lines).filter(p => in15(p.shareDate))),
-      won: byValue(latestBase.filter(p => p.pipeline === 'closed' && in7(p.statusDate))),
-      lost: byValue(latestBase.filter(p => p.pipeline === 'lost' && in7(p.statusDate))),
-    };
-  }, [latestBase, latest, rawItems, lines, isItem]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const dm = iso => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '');
-  const RecentCard = ({ title, tone, list, dateOf, how, empty }) => {
-    const total = list.reduce((t, p) => t + (p.value || 0), 0);
-    const row = p => ({ ...pi(p), right: `${p.value ? L(p.value) : 'no value'} · ${dm(dateOf(p))}` });
-    return (
-      <div className="card flex-card fr-card"><h3>{title}</h3>
-        <div className="fr-tiles" style={{ gridTemplateColumns: '1fr 1fr' }}>
-          <div className={`fr-tile sl-click ${tone}`} onClick={() => show(title, () => list.map(row), how)}><div className="fr-tile-lb">{UC}</div><div className="fr-tile-vl">{list.length}</div></div>
-          <div className={`fr-tile ${tone}`}><div className="fr-tile-lb">Revenue</div><div className="fr-tile-vl">{total ? L(total) : '--'}</div></div>
-        </div>
-        <div className="s-scroll" style={{ maxHeight: 260 }}>
-          {list.map(p => (
-            <div key={p.key} className="sl-old sl-click" onClick={() => show(`${p.client || p.id} · ${p.id}`, [row(p)], how)}>
-              <div><b>{p.client || p.id}</b><span>{p.topic || '—'} · {p.id} V{p.version}{p.version > 1 ? ' · revised' : ''} · {dm(dateOf(p))}</span></div>
-              <em>{p.value ? L(p.value) : '--'}</em>
-            </div>
-          ))}
-          {list.length === 0 && <div className="erd-empty">{empty}</div>}
-        </div>
-      </div>
-    );
-  };
-
   const top3 = g => g.slice(0, 3).map(x => `${x.label} (${x.list.length})`).join(' · ') || 'none recorded';
 
 
@@ -324,37 +271,14 @@ export default function SolLiveDashboard({ solutions, refreshing }) {
         <ProposalStatusPace {...solPace} unit="item" valueName="Solution Value" itemOf={pi} />
       </div>
 
-      <div className="s-band"><span className="s-band-tag bd">Last 7 Days</span><span className="s-band-txt">Progress · {dm(recent.from7)} – {dm(todayISO)} · {Us} by proposal date, latest version</span></div>
-      <div className="kg g5">
-        <Kpi tone="tl" label="Solutions Added · 7d" list={() => recent.p7.map(pi)} value={recent.st7.n}
-          sub={`${recent.st7.open} in process · ${recent.st7.won} won · ${recent.st7.lost} lost`} how={`${UC} (latest version) whose proposal date falls in the last 7 days.`} />
-        <Kpi tone="nv" label="Top Programs · 7d" list={() => recent.programs.slice(0, 3).flatMap(g => g.list).map(pi)} value={recent.programs[0]?.label || '--'}
-          sub={top3(recent.programs)} how="Program Topic ranked by number of proposals (latest version) dated in the last 7 days." />
-        <Kpi tone="gd" label="% Customization · 7d" list={() => recent.typed.filter(p => /custom/i.test(p.customization)).map(pi)} value={pct(recent.cust, recent.typed.length) != null ? `${pct(recent.cust, recent.typed.length)}%` : '--'}
-          sub={`${recent.cust} customized of ${recent.typed.length}`} how={`${UC} whose Program Type is Customized ÷ ${Us} with a Program Type · last 7 days.`} />
-        <Kpi tone="nv" label="Value Added · 7d" list={() => recent.p7.filter(p => p.value > 0).sort((a, b) => b.value - a.value).map(pi)} value={recent.st7.value ? L(recent.st7.value) : '--'}
-          sub={recent.st7.avg ? `avg ${L(recent.st7.avg)}` : 'no values yet'} how={`Total Solution Value of ${Us} (latest version) dated in the last 7 days.`} />
-        <Kpi tone="rd" label="Journey Share · 7d" list={() => recent.p7.filter(p => /journey/i.test(p.engagementType)).map(pi)} value={pct(recent.journey.n, recent.journey.of) != null ? `${pct(recent.journey.n, recent.journey.of)}%` : '--'}
-          sub={`${recent.journey.n} of ${recent.journey.of} ${Us}`} how={`${UC} whose Engagement Type is a learning journey ÷ ${Us} with an Engagement Type · last 7 days.`} />
-      </div>
-
-      <div className="cg c3">
-        <RecentCard title="Solutions Shared · Last 15 Days" tone="w1" list={recent.shared} dateOf={p => p.shareDate} empty={`Nothing sent to clients since ${dm(recent.from15)}`}
-          how="Each version sent to the client in the last 15 days (Date of Submission to Client, else by Sol team). A revised version sent again counts again." />
-        <RecentCard title="Wins · Last 7 Days" tone="ok" list={recent.won} dateOf={p => p.statusDate} empty={`No wins since ${dm(recent.from7)}`}
-          how="Latest version whose BD Status turned Won in the last 7 days (Status Date, stamped when the status is saved)." />
-        <RecentCard title="Lost · Last 7 Days" tone="a2" list={recent.lost} dateOf={p => p.statusDate} empty={`No losses since ${dm(recent.from7)}`}
-          how="Latest version whose BD Status turned Lost in the last 7 days (Status Date, stamped when the status is saved). Replaced older versions are not counted." />
-      </div>
-
-      <div className="s-band"><span className="s-band-tag bd">Win Analysis</span><span className="s-band-txt">What we win · {winScopeName} · {Us}, latest version of each proposal</span><div className="sl-range"><Tabs value={winRange} options={[['all', 'Overall'], ['7d', 'Last 7 Days']]} onChange={v => { setWinRange(v); setHeatRange(v); }} /></div></div>
+      <div className="s-band"><span className="s-band-tag bd">Win Analysis</span><span className="s-band-txt">What we win · {scopeName} · {Us}, latest version of each proposal</span></div>
       <div className="cg c1">
         <div className="card"><div className="sl-head"><div><h3>What We Win</h3><div className="cs">{UC} by status and win rate</div></div><Tabs value={winDim} options={DIMS} onChange={setWinDim} /></div>
-          {winRows.length === 0 ? <div className="erd-empty">No {Us} in {winScopeName}</div> : (
+          {winRows.length === 0 ? <div className="erd-empty">No {Us} in {scopeName}</div> : (
             <div className="s-scroll" style={{ maxHeight: 440 }}>
               <div className="sl-win sl-win-hd"><span>{DIMS.find(d => d[0] === winDim)[1]}</span><span>Proposals · won / open / lost</span><span className="r">Win rate</span></div>
               {winRows.map(r => (
-                <div key={r.label} className={`sl-win sl-click${r.label === NR ? ' notrec' : ''}`} onClick={() => show(`${DIMS.find(d => d[0] === winDim)[1]}: ${r.label}`, () => r.list.slice().sort((a, b) => b.value - a.value).map(pi), `Latest version of each proposal in ${winScopeName} with this ${DIMS.find(d => d[0] === winDim)[1]}. Win rate = won ÷ total (won + lost + in process).`)}>
+                <div key={r.label} className={`sl-win sl-click${r.label === NR ? ' notrec' : ''}`} onClick={() => show(`${DIMS.find(d => d[0] === winDim)[1]}: ${r.label}`, () => r.list.slice().sort((a, b) => b.value - a.value).map(pi), `Latest version of each proposal in ${scopeName} with this ${DIMS.find(d => d[0] === winDim)[1]}. Win rate = won ÷ total (won + lost + in process).`)}>
                   <span className="sl-win-lb" title={r.label}>{r.label}</span>
                   <span className="sl-win-bar"><span className="sl-win-track" style={{ width: `${(r.n / winMax) * 100}%` }}>
                     {r.won > 0 && <i className="won" style={{ flexGrow: r.won }} title={`${r.won} won`}>{r.won}</i>}
@@ -371,15 +295,15 @@ export default function SolLiveDashboard({ solutions, refreshing }) {
       </div>
 
       <div className="cg c1">
-        <div className="card"><div className="sl-head"><div><h3>Industry × Development Category</h3><div className="cs">Where demand comes from · number = {Us}, shade = volume, dot = win rate (green ≥ 50% · amber 30–49% · red &lt; 30%) · {heatScopeName}</div></div><Tabs value={heat7 ? '7d' : 'all'} options={[['all', 'Overall'], ['7d', 'Last 7 Days']]} onChange={setHeatRange} /></div>
-          {heat.rows.length === 0 ? <div className="erd-empty">No {Us} in {heatScopeName}</div> : (
+        <div className="card"><h3>Industry × Development Category</h3><div className="cs">Where demand comes from · number = {Us}, shade = volume, dot = win rate (green ≥ 50% · amber 30–49% · red &lt; 30%) · {scopeName}</div>
+          {heat.rows.length === 0 ? <div className="erd-empty">No {Us} in {scopeName}</div> : (
             <div className="sl-heat-wrap">
               <table className="sl-heat">
                 <thead><tr><th>Industry</th>{heat.cols.map(c => <th key={c} title={c}><span>{c}</span></th>)}<th className="tot">Total</th></tr></thead>
                 <tbody>{heat.rows.map(r => (
                   <tr key={r}><td className="rl" title={r}>{r}</td>
                     {heat.cols.map(c => { const x = heat.cell(r, c); const a = x ? 0.12 + 0.78 * (x.n / heat.max) : 0;
-                      return <td key={c} className={x ? 'sl-click' : ''} onClick={x ? () => show(`${r} × ${c}`, () => x.list.map(pi), `Proposals (latest version, ${heatScopeName}) with Industry = ${r} and Development Category = ${c}.`) : undefined} style={x ? { background: `rgba(0,128,140,${a})`, color: a > 0.5 ? '#fff' : '#0D1B35' } : undefined}
+                      return <td key={c} className={x ? 'sl-click' : ''} onClick={x ? () => show(`${r} × ${c}`, () => x.list.map(pi), `Proposals (latest version, ${scopeName}) with Industry = ${r} and Development Category = ${c}.`) : undefined} style={x ? { background: `rgba(0,128,140,${a})`, color: a > 0.5 ? '#fff' : '#0D1B35' } : undefined}
                         title={x ? `${r} · ${c}\n${x.n} ${Us} · ${x.won} won · ${x.lost} lost${x.value ? ` · ${L(x.value)}` : ''}` : ''}>
                         {x ? <>{x.n}{x.rate != null && <i className={`sl-dot ${x.rate >= 50 ? 'hi' : x.rate >= 30 ? 'mid' : 'lo'}`} />}</> : ''}</td>; })}
                     <td className="tot">{heat.rowTot(r)}</td></tr>

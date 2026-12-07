@@ -548,3 +548,8 @@
 ## 2026-12-06 — PO status fix
 - "Fully Used" now shown only when delivered value >= PO value; a stale stored "Fully Used" with balance left shows Active (or Expired by date). Saving resets it.
 - Files: src/services/poApi.js, src/pages/POTracker.jsx
+
+## 2026-12-07 — Solution dashboard: 7-day toggles removed
+- Removed "Overall / Last 7 Days" toggles from the Win Analysis band and the Industry × Development Category heatmap; both back to current scope (FY / All) as before 2026-12-04.
+- Files: src/components/SolLiveDashboard.jsx, src/components/erdDashboard.css. No manual setup.
+- 2026-12-07: Also removed the "Last 7 Days" progress KPI row and the Solutions Shared · 15d, Wins · 7d and Lost · 7d cards (added 2026-12-03). Status Date field and its auto-stamping kept. Files: src/components/SolLiveDashboard.jsx, src/components/erdDashboard.css.
