@@ -553,3 +553,19 @@
 - Removed "Overall / Last 7 Days" toggles from the Win Analysis band and the Industry × Development Category heatmap; both back to current scope (FY / All) as before 2026-12-04.
 - Files: src/components/SolLiveDashboard.jsx, src/components/erdDashboard.css. No manual setup.
 - 2026-12-07: Also removed the "Last 7 Days" progress KPI row and the Solutions Shared · 15d, Wins · 7d and Lost · 7d cards (added 2026-12-03). Status Date field and its auto-stamping kept. Files: src/components/SolLiveDashboard.jsx, src/components/erdDashboard.css.
+
+## 2026-12-08 — Ops Checklist: per-engagement Export
+- Program detail header now has an **Export** button (Edit access on Ops) → downloads that engagement's checklist as its own .xlsx ("Ops Checklist - <Company> - <EG.ID>").
+- One row per step incl. NA steps: program details, TaskID, Seq, Phase, Step, What to do / Done when, owners, Applicable, Status, TAT, Planned Start, Due, Completed On, Delay, Overdue, Waiting On, Blocked Reason, Evidence Link, Vendor Service IDs, Comments.
+- Files: src/pages/OpsChecklistV2.jsx (reuses components/ExportButton.jsx). Export is one-way (no re-import). No manual setup.
+
+## 2026-12-08 — Content Development Tracker: per-engagement Export
+- Detail panel header has an **Export** button (Edit access on content-dev) → "Content Dev - <Client> - <EC Index>.xlsx".
+- One row per work item (Content Assets / Pre-Work / Post-Work: item, deadline, done on, status, link) with engagement details repeated; an engagement with no items exports one details row.
+- Files: src/pages/ContentDevelopmentTracker.jsx (reuses ExportButton). Top-bar Export (all filtered rows) unchanged.
+
+## 2026-12-10 — Travel due closed when Payment = Paid / Received / NA
+- `travelDue()` now returns 0 when Payment normalises to Received (Paid, paid, "Paid ", Received) or NA — the whole engagement, travel included, counts as settled.
+- Effect: FY25-26 travel rows 356, 387, 407, 427, 431, 441, 445, 465 leave "Raised within Timeline – Overdue / Yet to Receive", Finance Tracker travel tags and Needs Action / Overdue filters. Rows that are Unpaid / Invoice Raised / Partly Received still show travel due (e.g. Ford 586, 588, 616).
+- File: src/pages/FinanceTracker.jsx (FinanceLiveDashboard imports the same function). No data or Power Automate change.
+- Calendar FY25-26 sync (Invoice No, Travel Invoice No/Date/Raised, Cancelled Invoice No, travel receipts) done via Copilot + Office Script; Finance review list pending.

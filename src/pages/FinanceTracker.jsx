@@ -122,10 +122,12 @@ export function overdueDays(e) {
   const days = Math.floor((new Date(todayIso()) - new Date(due)) / 86400000);
   return days > 0 ? days : 0;
 }
-/** Travel, Stay & Misc still to collect: travel billed (Travel Invoice raised / dated / numbered), not marked Yes / NA. */
+/** Travel, Stay & Misc still to collect: travel billed (Travel Invoice raised / dated / numbered), not marked Yes / NA.
+ *  Payment = Paid / Received / NA closes the whole engagement, travel included (10 Dec 2026). */
 export function travelDue(e) {
   const t = money(e?.travelExpenses);
   if (!(t > 0) || /cancel/i.test(String(e?.status ?? '')) || isProBono(e)) return 0;
+  if (['Received', 'NA'].includes(normPayment(e?.payment))) return 0;
   if (/^(yes|na|n\/a)$/i.test(String(e?.travelReceived ?? '').trim())) return 0;
   return travelBilled(e) ? Math.max(0, t - money(e?.travelReceivedAmount)) : 0;
 }
