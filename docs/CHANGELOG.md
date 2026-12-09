@@ -569,3 +569,13 @@
 - Effect: FY25-26 travel rows 356, 387, 407, 427, 431, 441, 445, 465 leave "Raised within Timeline – Overdue / Yet to Receive", Finance Tracker travel tags and Needs Action / Overdue filters. Rows that are Unpaid / Invoice Raised / Partly Received still show travel due (e.g. Ford 586, 588, 616).
 - File: src/pages/FinanceTracker.jsx (FinanceLiveDashboard imports the same function). No data or Power Automate change.
 - Calendar FY25-26 sync (Invoice No, Travel Invoice No/Date/Raised, Cancelled Invoice No, travel receipts) done via Copilot + Office Script; Finance review list pending.
+
+## 2026-12-10 — Solution dashboard: Last 7 Days sections back + live change feed
+- Restored (from 8aec4d6^) the Last 7 Days KPI row and the Solutions Shared · 15d, Wins · 7d, Lost · 7d cards. The Overall / Last 7 Days toggles stay removed.
+- Wins / Lost date = Status Date, else the latest BD Status change to Won / Lost in the CRM ACTIVITY LOG (covers rows where Status Date is blank).
+- New card "Proposal Changes · Last 7 Days": every Solution / BD Tracker create, update and delete, with Old → New values, who and when. Tabs: All, Status, Value, Added, Other edits, Deleted. Saves from this browser show instantly; the log is re-read every minute.
+- New `queryActivityLog()` in auditLogger.js posts `{ action:'query', from, to, module:'solution', category:'CRUD' }` to the AUDIT_LOG flow.
+- Files: src/components/SolLiveDashboard.jsx, src/components/erdDashboard.css, src/services/auditLogger.js. Backup: Claude outputs/backup-2026-12-10-sol-last7/
+- Manual setup pending: "query" case in the CRM Activity Log flow (Get items + Response 200 JSON array). Until it is added, the card shows only this browser's saves.
+- 2026-12-10 (2): 7 / 15 / 30 days toggle on the "Last N Days" band. It sets the KPI row, Solutions Shared, Wins, Lost and Proposal Changes (all use the same window; Shared is no longer fixed at 15 days). The activity log is read for 30 days and filtered in the browser. Files: SolLiveDashboard.jsx, erdDashboard.css.
+- 2026-12-10 (3): Fix — a Won/Lost saved on the tracker page did not reach the dashboard (listener only ran while the dashboard was open). auditLogger now keeps the last 30 days of CRUD saves in this browser (localStorage `ercrm.audit.recent.v1`, `recentSaves()`); the dashboard loads them on open and on window focus. Files: auditLogger.js, SolLiveDashboard.jsx.

@@ -64,6 +64,23 @@ function writeOutbox(list) {
   try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(list.slice(-OUTBOX_MAX))); } catch { /* storage full / blocked */ }
 }
 
+// ── Recent saves kept in this browser (10 Dec 2026) ─────────────────────────
+// Lets dashboards show changes made on other pages even when the log flow cannot be read back.
+const RECENT_KEY = 'ercrm.audit.recent.v1';
+const RECENT_DAYS = 30, RECENT_MAX = 500;
+function keepRecent(row) {
+  try {
+    const cut = Date.now() - RECENT_DAYS * 864e5;
+    const list = recentSaves().filter(r => Date.parse(r.TimestampUTC) >= cut);
+    list.push(row);
+    localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(-RECENT_MAX)));
+  } catch { /* storage full / blocked */ }
+}
+export function recentSaves() {
+  try { const v = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); return Array.isArray(v) ? v : []; }
+  catch { return []; }
+}
+
 // ── Session (one per browser tab; survives a page refresh) ───────────────────
 export const sessionId = (() => {
   try {
@@ -183,6 +200,7 @@ export function logEvent(e = {}) {
         ? s.slice(0, (NOTE_FIELDS.has(k) ? NOTE_MAX : TEXT_MAX) - 1) + '…'
         : s;
     }
+    if (row.Category === 'CRUD' && /^(CREATE|UPDATE|DELETE)$/.test(row.Action)) keepRecent(row);
     // Listeners (e.g. email notifications) see every event, logging on or off
     for (const fn of _listeners) { try { fn(row); } catch { /* ignore */ } }
     if (!FLOW_URLS.AUDIT_LOG) return;
@@ -272,6 +290,30 @@ export function normVal(v) {
 }
 
 /** Start a fresh SessionId after logout (next sign-in in this tab = new session). */
+/**
+ * Read CRUD rows back from the log (10 Dec 2026, Solution dashboard "Last 7 Days").
+ * Flow "CRM Activity Log" → Switch case `query` → Get items → Response 200 with a JSON array.
+ * Returns { ok:false } when the flow has no query branch yet; never throws.
+ */
+export async function queryActivityLog({ days = 7, module = '' } = {}) {
+  const url = FLOW_URLS.AUDIT_LOG;
+  if (!url) return { ok: false, rows: [] };
+  const to = new Date(), from = new Date(to.getTime() - days * 864e5);
+  try {
+    const res = await fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'query', from: from.toISOString(), to: to.toISOString(), module, category: 'CRUD' }),
+    });
+    if (!res.ok) return { ok: false, rows: [] };
+    const data = await res.json().catch(() => null);
+    const list = Array.isArray(data) ? data : Array.isArray(data?.value) ? data.value : null;
+    if (!list) return { ok: false, rows: [] };
+    // SharePoint choice columns come back as { Value }
+    const flat = v => (v && typeof v === 'object' && 'Value' in v ? v.Value : v);
+    return { ok: true, rows: list.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, flat(v)]))) };
+  } catch { return { ok: false, rows: [] }; }
+}
+
 export function endAuditSession() {
   try {
     const keys = [];

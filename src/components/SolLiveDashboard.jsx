@@ -27,6 +27,7 @@ import ProposalStatusPace, { itemPace } from './ProposalStatusPace.jsx';
 import { ensureDirectory, findClient, getDirectory, onDirectoryChange } from '../services/directoryCache.js';
 import KpiListModal, { solItem } from './KpiListModal.jsx';
 import { LIVE_FROM_FY, SOL_BASELINE } from '../config/dashboardBaseline.js';
+import { onAuditEvent, queryActivityLog, recentSaves } from '../services/auditLogger.js';
 
 const NR = 'Not recorded';
 const MONTHS = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
@@ -229,6 +230,101 @@ export default function SolLiveDashboard({ solutions, refreshing }) {
     return { uniq, revised, programs, los, typed, cust: cnt(/custom/i), newC: cnt(/new/i), std: cnt(/standard/i) };
   }, [rawItems, items, latest, scoped, scope]);   // eslint-disable-line react-hooks/exhaustive-deps
   const naCount = scoped.filter(p => !(p.value > 0) && p.valueNA).length;
+  /* ── Live change feed (10 Dec 2026): every Solution / BD Tracker save in the last 7 days, from CRM ACTIVITY LOG ──
+     Log rows: flow "CRM Activity Log" action `query` (refreshed every minute) + saves made in this browser (instant). */
+  const [logRows, setLogRows] = useState(() => recentSaves().filter(r => r.Module === 'solution').map(r => ({ ...r, _local: true })));
+  const [logOk, setLogOk] = useState(null);
+  const [chgKind, setChgKind] = useState('all');
+  const [rd, setRd] = useState(7);   // Recent-activity window: 7 / 15 / 30 days (toggle in the band)
+  useEffect(() => {
+    let alive = true;
+    const load = () => queryActivityLog({ days: 30, module: 'solution' }).then(r => {
+      if (!alive) return; setLogOk(r.ok);
+      if (r.ok) setLogRows(prev => { const m = new Map(prev.filter(x => x._local).map(x => [x.LogId, x])); r.rows.forEach(x => m.set(x.LogId, x)); return [...m.values()]; });
+    });
+    load();
+    const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 60 * 1000);
+    const onFocus = () => setLogRows(prev => { const m = new Map(prev.map(x => [x.LogId, x])); recentSaves().forEach(r => { if (r.Module === 'solution' && !m.has(r.LogId)) m.set(r.LogId, { ...r, _local: true }); }); return [...m.values()]; });
+    window.addEventListener('focus', onFocus);
+    const off = onAuditEvent(row => {
+      if (row.Category !== 'CRUD' || row.Module !== 'solution' || !['CREATE', 'UPDATE', 'DELETE'].includes(row.Action)) return;
+      setLogRows(prev => (prev.some(x => x.LogId === row.LogId) ? prev : [{ ...row, _local: true }, ...prev]));
+    });
+    return () => { alive = false; clearInterval(t); off(); window.removeEventListener('focus', onFocus); };
+  }, []);
+  const changes = useMemo(() => {
+    const from = Date.now() - rd * 864e5;
+    const js = v => { if (v && typeof v === 'object') return v; try { return v ? JSON.parse(v) : {}; } catch { return {}; } };
+    const fmt = (k, v) => { const t = String(v ?? '').trim(); if (!t) return '—'; return /value|price|cost/i.test(k) && Number(t) ? L(t) : t.length > 40 ? `${t.slice(0, 39)}…` : t; };
+    const out = [];
+    logRows.forEach(r => {
+      const at = Date.parse(r.TimestampUTC || r.Created || '');
+      if (!(at >= from) || String(r.Result || 'SUCCESS') !== 'SUCCESS' || r.ChangedFields === '(no change)') return;
+      const oldV = js(r.OldValues), newV = js(r.NewValues);
+      const stKey = Object.keys(newV).find(k => /^bd\s*status$/i.test(k.trim()));
+      const st = stKey ? String(newV[stKey] || '') : '';
+      const stTo = /won|closed|confirm|converted/i.test(st) ? 'won' : /lost|drop|reject|declin|cancel/i.test(st) ? 'lost' : st ? 'open' : '';
+      const kind = r.Action === 'CREATE' ? 'new' : r.Action === 'DELETE' ? 'deleted' : stKey ? 'status'
+        : Object.keys(newV).some(k => /value|price|cost/i.test(k)) ? 'value' : 'edit';
+      const keys = Object.keys(newV).filter(k => !/^(s\s*no|sno|bd s no|sol s no|status date)$/i.test(k.trim()));
+      const detail = r.Action === 'UPDATE'
+        ? (keys.length ? keys.slice(0, 4).map(k => `${k}: ${fmt(k, oldV[k])} → ${fmt(k, newV[k])}`).join(' · ') + (keys.length > 4 ? ` · +${keys.length - 4} more` : '') : r.ChangedFields || '')
+        : r.Action === 'CREATE' ? `Added${newV['Solution Topic'] ? ` · ${newV['Solution Topic']}` : ''}` : 'Row deleted';
+      out.push({ id: r.LogId, at, who: r.UserName || r.UserEmail || '', label: r.RecordLabel || r.RecordId || '', pid: String(r.RecordLabel || '').split(' · ')[0].trim(), kind, stTo, detail });
+    });
+    return out.sort((a, b) => b.at - a.at);
+  }, [logRows, rd]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Day a proposal turned Won / Lost: Status Date, else the latest logged BD Status change to that outcome
+  const isoDay = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const decidedOn = (p, to) => p.statusDate || (() => { const c = changes.find(x => x.stTo === to && x.pid && x.pid === String(p.id)); return c ? isoDay(c.at) : ''; })();
+  const CHG = [['all', 'All'], ['status', 'Status'], ['value', 'Value'], ['new', 'Added'], ['edit', 'Other edits'], ['deleted', 'Deleted']];
+  const chgShown = chgKind === 'all' ? changes : changes.filter(c => c.kind === chgKind);
+  const tm = t => new Date(t).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  /* ── Recent activity (3 Dec 2026): progress last 7 days · shared last 15 days · won / lost last 7 days ── */
+  const recent = useMemo(() => {
+    const since = n => { const d = new Date(`${todayISO}T00:00:00`); d.setDate(d.getDate() - (n - 1)); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    const within = n => d => !!d && d >= since(n) && d <= todayISO;
+    const in7 = within(rd), in15 = within(rd);
+    const byValue = l => [...l].sort((a, b) => (b.value || 0) - (a.value || 0));
+    const p7 = latestBase.filter(p => in7(p.date));
+    const typed = p7.filter(p => clean(p.customization));
+    const progs = new Map(); latest.filter(p => in7(p.date)).forEach(p => { const v = clean(p.topic); if (!v) return; const k = keyOf(v); const g = progs.get(k) || { label: v, list: [] }; g.list.push(p); progs.set(k, g); });
+    const journeyOf = p7.filter(p => clean(p.engagementType));
+    return {
+      from7: since(rd), from15: since(rd),
+      p7, st7: stat(p7), programs: [...progs.values()].sort((a, b) => b.list.length - a.list.length),
+      typed, cust: typed.filter(p => /custom/i.test(p.customization)).length,
+      journey: { n: journeyOf.filter(p => /journey/i.test(p.engagementType)).length, of: journeyOf.length },
+      // every send counts — a revised version (V2, V3 …) sent again shows again
+      shared: byValue((isItem ? rawItems : lines).filter(p => in15(p.shareDate))),
+      won: byValue(latestBase.filter(p => p.pipeline === 'closed' && in7(decidedOn(p, 'won')))),
+      lost: byValue(latestBase.filter(p => p.pipeline === 'lost' && in7(decidedOn(p, 'lost')))),
+    };
+  }, [latestBase, latest, rawItems, lines, isItem, changes, rd]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const dm = iso => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '');
+  const RecentCard = ({ title, tone, list, dateOf, how, empty }) => {
+    const total = list.reduce((t, p) => t + (p.value || 0), 0);
+    const row = p => ({ ...pi(p), right: `${p.value ? L(p.value) : 'no value'} · ${dm(dateOf(p))}` });
+    return (
+      <div className="card flex-card fr-card"><h3>{title}</h3>
+        <div className="fr-tiles" style={{ gridTemplateColumns: '1fr 1fr' }}>
+          <div className={`fr-tile sl-click ${tone}`} onClick={() => show(title, () => list.map(row), how)}><div className="fr-tile-lb">{UC}</div><div className="fr-tile-vl">{list.length}</div></div>
+          <div className={`fr-tile ${tone}`}><div className="fr-tile-lb">Revenue</div><div className="fr-tile-vl">{total ? L(total) : '--'}</div></div>
+        </div>
+        <div className="s-scroll" style={{ maxHeight: 260 }}>
+          {list.map(p => (
+            <div key={p.key} className="sl-old sl-click" onClick={() => show(`${p.client || p.id} · ${p.id}`, [row(p)], how)}>
+              <div><b>{p.client || p.id}</b><span>{p.topic || '—'} · {p.id} V{p.version}{p.version > 1 ? ' · revised' : ''} · {dm(dateOf(p))}</span></div>
+              <em>{p.value ? L(p.value) : '--'}</em>
+            </div>
+          ))}
+          {list.length === 0 && <div className="erd-empty">{empty}</div>}
+        </div>
+      </div>
+    );
+  };
+
   const top3 = g => g.slice(0, 3).map(x => `${x.label} (${x.list.length})`).join(' · ') || 'none recorded';
 
 
@@ -269,6 +365,45 @@ export default function SolLiveDashboard({ solutions, refreshing }) {
 
       <div className="cg c1">
         <ProposalStatusPace {...solPace} unit="item" valueName="Solution Value" itemOf={pi} />
+      </div>
+
+      <div className="s-band"><span className="s-band-tag bd">Last {rd} Days</span><span className="s-band-txt">Progress · {dm(recent.from7)} – {dm(todayISO)} · {Us} by proposal date, latest version</span><div className="sl-range"><Tabs value={rd} options={[[7, '7 days'], [15, '15 days'], [30, '30 days']]} onChange={setRd} /></div></div>
+      <div className="kg g5">
+        <Kpi tone="tl" label={`Solutions Added · ${rd}d`} list={() => recent.p7.map(pi)} value={recent.st7.n}
+          sub={`${recent.st7.open} in process · ${recent.st7.won} won · ${recent.st7.lost} lost`} how={`${UC} (latest version) whose proposal date falls in the last ${rd} days.`} />
+        <Kpi tone="nv" label={`Top Programs · ${rd}d`} list={() => recent.programs.slice(0, 3).flatMap(g => g.list).map(pi)} value={recent.programs[0]?.label || '--'}
+          sub={top3(recent.programs)} how={`Program Topic ranked by number of proposals (latest version) dated in the last ${rd} days.`} />
+        <Kpi tone="gd" label={`% Customization · ${rd}d`} list={() => recent.typed.filter(p => /custom/i.test(p.customization)).map(pi)} value={pct(recent.cust, recent.typed.length) != null ? `${pct(recent.cust, recent.typed.length)}%` : '--'}
+          sub={`${recent.cust} customized of ${recent.typed.length}`} how={`${UC} whose Program Type is Customized ÷ ${Us} with a Program Type · last ${rd} days.`} />
+        <Kpi tone="nv" label={`Value Added · ${rd}d`} list={() => recent.p7.filter(p => p.value > 0).sort((a, b) => b.value - a.value).map(pi)} value={recent.st7.value ? L(recent.st7.value) : '--'}
+          sub={recent.st7.avg ? `avg ${L(recent.st7.avg)}` : 'no values yet'} how={`Total Solution Value of ${Us} (latest version) dated in the last ${rd} days.`} />
+        <Kpi tone="rd" label={`Journey Share · ${rd}d`} list={() => recent.p7.filter(p => /journey/i.test(p.engagementType)).map(pi)} value={pct(recent.journey.n, recent.journey.of) != null ? `${pct(recent.journey.n, recent.journey.of)}%` : '--'}
+          sub={`${recent.journey.n} of ${recent.journey.of} ${Us}`} how={`${UC} whose Engagement Type is a learning journey ÷ ${Us} with an Engagement Type · last ${rd} days.`} />
+      </div>
+
+      <div className="cg c3">
+        <RecentCard title={`Solutions Shared · Last ${rd} Days`} tone="w1" list={recent.shared} dateOf={p => p.shareDate} empty={`Nothing sent to clients since ${dm(recent.from15)}`}
+          how={`Each version sent to the client in the last ${rd} days (Date of Submission to Client, else by Sol team). A revised version sent again counts again.`} />
+        <RecentCard title={`Wins · Last ${rd} Days`} tone="ok" list={recent.won} dateOf={p => decidedOn(p, p.pipeline === 'lost' ? 'lost' : 'won')} empty={`No wins since ${dm(recent.from7)}`}
+          how={`Latest version whose BD Status turned Won in the last ${rd} days (Status Date, else the BD Status change in the activity log).`} />
+        <RecentCard title={`Lost · Last ${rd} Days`} tone="a2" list={recent.lost} dateOf={p => decidedOn(p, p.pipeline === 'lost' ? 'lost' : 'won')} empty={`No losses since ${dm(recent.from7)}`}
+          how={`Latest version whose BD Status turned Lost in the last ${rd} days (Status Date, else the BD Status change in the activity log). Replaced older versions are not counted.`} />
+      </div>
+
+      <div className="cg c1">
+        <div className="card"><div className="sl-head"><div><h3>Proposal Changes · Last {rd} Days</h3>
+          <div className="cs">{logOk === false ? 'Showing saves from this browser only · add the "query" branch to the CRM Activity Log flow to see everyone\'s changes' : `Every Solution / BD Tracker save · ${new Set(changes.map(c => c.who)).size} people · updates every minute`}</div></div>
+          <Tabs value={chgKind} options={CHG.map(([k, l]) => [k, `${l} (${k === 'all' ? changes.length : changes.filter(c => c.kind === k).length})`])} onChange={setChgKind} /></div>
+          <div className="s-scroll" style={{ maxHeight: 360 }}>
+            {chgShown.map(c => (
+              <div key={c.id} className="sl-chg" title={c.detail}>
+                <div><b><i className={c.stTo === 'won' || c.stTo === 'lost' ? c.stTo : c.kind}>{c.kind === 'status' ? (c.stTo === 'won' ? 'WON' : c.stTo === 'lost' ? 'LOST' : 'STATUS') : CHG.find(x => x[0] === c.kind)[1].toUpperCase()}</i>{c.label || '—'}</b><span>{c.detail}</span></div>
+                <em>{tm(c.at)}<br />{c.who}</em>
+              </div>
+            ))}
+            {chgShown.length === 0 && <div className="erd-empty">{logOk === null ? 'Loading changes…' : `No changes in the last ${rd} days`}</div>}
+          </div>
+        </div>
       </div>
 
       <div className="s-band"><span className="s-band-tag bd">Win Analysis</span><span className="s-band-txt">What we win · {scopeName} · {Us}, latest version of each proposal</span></div>
