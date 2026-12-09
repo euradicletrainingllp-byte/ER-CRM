@@ -19,6 +19,7 @@ import {
 } from '../services/opsV2Engine.js';
 import { notifyChecklistCreated, notifyStepDone, notifyItinerary } from '../services/opsV2Notify.js';
 import TravelDesk from '../components/ops/TravelDesk.jsx';
+import ExportButton from '../components/ExportButton.jsx';
 import { tripsForProgram, vendorRowsForTrip, vendorRowForStep, travelStepsToComplete } from '../services/opsV2Travel.js';
 import { getVendorServices, addVendorService, nextServiceId } from '../services/leadsVendorsApi.js';
 import { updateECFinanceAmounts } from '../services/syncWithEC.js';
@@ -40,6 +41,41 @@ const loadLists = ({ force = false } = {}) => opsListOptional('lists', { force }
 const todoIdsFrom = rows => new Set((rows || []).flatMap(r => [...String(r.remarks || '').matchAll(/\[OPS:([^\]]+)\]/g)].map(m => m[1])));
 const initialsOf = n => String(n || '').split(/[\s.]+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
 const ownerList = r => s(r['Owner Names']).split(/[,;]/).map(x => x.trim()).filter(Boolean);
+
+// Per-engagement checklist export: one row per step, program details repeated so each file stands alone.
+const exportName = e => `Ops Checklist - ${s(e.Company)} - ${s(e['EG.ID']) || keyOf(e)}`.replace(/[\\/:*?"<>|]/g, '-').slice(0, 120);
+const exportCols = e => [
+  { label: 'EC Index', get: () => keyOf(e) },
+  { label: 'EG.ID', get: () => s(e['EG.ID']) },
+  { label: 'Company', get: () => s(e.Company) },
+  { label: 'Topic', get: () => s(e.Topic) },
+  { label: 'Program Start', get: () => toISO(e['Start Date']) },
+  { label: 'Program End', get: () => toISO(e['End Date']) },
+  { label: 'Mode', get: () => s(e.Mode) || s(e.Location) },
+  { label: 'TaskID', get: t => s(t.row.TaskID) },
+  { label: 'Seq', get: t => s(t.row.Seq) },
+  { label: 'Phase', get: t => s(t.row.Phase) },
+  { label: 'Step', get: t => s(t.row.Step) },
+  { label: 'Custom Step', get: t => s(t.row['Custom Step']) },
+  { label: 'What to do', get: t => s(t.step?.what) },
+  { label: 'Done when', get: t => s(t.step?.doneWhen) },
+  { label: 'Owner Dept', get: t => s(t.row['Owner Dept']) },
+  { label: 'Owner Names', get: t => s(t.row['Owner Names']) },
+  { label: 'Owner Emails', get: t => s(t.row['Owner Emails']) },
+  { label: 'Applicable', get: t => (t.applicable ? 'Yes' : 'No') },
+  { label: 'Status', get: t => s(t.row.Status) || 'Not Started' },
+  { label: 'TAT (days)', get: t => s(t.tat) },
+  { label: 'Planned Start', get: t => t.plannedStart },
+  { label: 'Due Date', get: t => t.due },
+  { label: 'Completed On', get: t => t.completed },
+  { label: 'Delay (days)', get: t => t.delay || '' },
+  { label: 'Overdue', get: t => (t.overdue ? 'Yes' : '') },
+  { label: 'Waiting On', get: t => s(t.row['Waiting On']) },
+  { label: 'Blocked Reason', get: t => s(t.row['Blocked Reason']) },
+  { label: 'Evidence Link', get: t => s(t.row['Evidence Link']) },
+  { label: 'Vendor Service IDs', get: t => s(t.row['Vendor Service IDs']) },
+  { label: 'Comments', get: t => s(t.row.Comments) },
+];
 /** One pill per program: TAT missed (red) › At risk (amber) › On track (green). */
 const progPill = m => (m?.tatMissed ? { cls: 'late', text: `TAT missed · ${m.maxLate}d` }
   : m?.atRisk ? { cls: 'risk', text: 'At risk' } : { cls: 'ok', text: m?.open ? 'On track' : 'Done' });
@@ -724,6 +760,7 @@ export default function OpsChecklistV2({ onRefreshed }) {
                     EC link wrong{ecIssues[sel].suggest ? ` → EC ${ecIssues[sel].suggest}` : ''}</span>}
                   {canEdit ? <select className="form-input ov2-mini" value={s(eng['Checklist Status']) || 'Not Started'} onChange={e => setChecklistStatus(eng, e.target.value)}>{CHECKLIST_STATUSES.map(x => <option key={x}>{x}</option>)}</select>
                     : <span className="badge badge-gray">{s(eng['Checklist Status'])}</span>}
+                  <ExportButton page="ops" filename={exportName(eng)} sheetName="Checklist" rows={() => tl} columns={exportCols(eng)} disabled={!tl.length} />
                   {tl.some(t => todoEligible(t) && !todoIds.has(s(t.row.TaskID))) && (
                     <button className="btn btn-outline btn-sm" disabled={busy === 'todo'} title="Add open steps due within 7 days (and late ones) to To-Do"
                       onClick={() => addToTodo(tl.filter(t => todoEligible(t) && !todoIds.has(s(t.row.TaskID))))}>+ This week → To-Do</button>

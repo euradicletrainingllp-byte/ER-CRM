@@ -341,6 +341,31 @@ function YesNoPill({ label, value, field, row, onSave, canEdit }) {
 }
 
 // ─── Detail Panel ─────────────────────────────────────────────────────────────
+// Per-engagement export: one row per work item (Content Assets / Pre-Work / Post-Work), engagement details repeated.
+const cdtExportName = r => `Content Dev - ${r.client || 'Engagement'} - ${r.engagementKey || r.sno || ''}`.replace(/[\\/:*?"<>|]/g, '-').trim().slice(0, 120);
+function cdtExportRows(r) {
+  const items = WORK_SECTIONS.flatMap(sec => (r[sec.key] || []).map(it => ({ sec: sec.label, it })));
+  return items.length ? items : [{ sec: '', it: null }];
+}
+const cdtDate = d => toInputDate(d) || (d && d !== '—' ? String(d) : '');
+const CDT_EXPORT_COLS = r => [
+  { label: 'S No', get: () => r.sno },
+  { label: 'EC Index', get: () => r.engagementKey },
+  { label: 'Client', get: () => r.client },
+  { label: 'Program Topic', get: () => r.topic },
+  { label: 'Start Date', get: () => cdtDate(r.startDate) },
+  { label: 'POC', get: () => r.poc },
+  { label: 'PM Required', get: () => r.pmRequired },
+  { label: 'EV Required', get: () => r.evRequired },
+  { label: 'Completion Date', get: () => cdtDate(r.completionDate) },
+  { label: 'Section', get: x => x.sec },
+  { label: 'Item', get: x => x.it?.title || '' },
+  { label: 'Deadline', get: x => x.it?.deadline || '' },
+  { label: 'Done On', get: x => x.it?.done || '' },
+  { label: 'Status', get: x => (x.it ? deadlineInfo(x.it).text : '') },
+  { label: 'Link', get: x => x.it?.link || '' },
+];
+
 function DetailPanel({ row, canEdit, onUpdate, onDelete, saving, focus }) {
   const ae = f => (focus?.field === f ? focus.n : 0);
   const isCompleted = !!(row.completionDate && row.completionDate !== '—');
@@ -371,6 +396,8 @@ function DetailPanel({ row, canEdit, onUpdate, onDelete, saving, focus }) {
           }}>
             {isCompleted ? '✓ Completed' : '⏳ Pending'}
           </span>
+          <ExportButton page="content-dev" filename={cdtExportName(row)} sheetName="Content Dev"
+            rows={() => cdtExportRows(row)} columns={CDT_EXPORT_COLS(row)} />
           {canEdit && (
             <DeleteButton title="Delete Entry" style={{ marginTop:4 }} onClick={() => onDelete(row)} />
           )}
