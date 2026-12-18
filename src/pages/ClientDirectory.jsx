@@ -40,8 +40,9 @@ import { TeamPicker, ConsultantPicker, ProposalPicker } from '../components/pick
 import DirectoryCleanup, { fixNameRows } from '../components/DirectoryCleanup.jsx';
 import { useClientWorld, LiveStrip, NameLinks, ProfileTabs, AlertList, TrackerTab, UnlinkedView, profileDefaultsFrom } from '../components/Client360.jsx';
 import { clientSummary, nearClients, duplicateClients, splitAliases } from '../services/client360.js';
+import { isFollowUp, hasFollowUp, needsFollowUp, currentAction, actionOfInteraction, clientChanges, closeNote, openNote, DEFAULT_ACTION } from '../services/followUps.js';
 import { aliasColumnReady, columnReady } from '../services/clientsApi.js';
-import { ControlTower, Account360, towerRows, TOWER_COLS } from '../components/ControlTower.jsx';
+import { ControlTower, Account360, FollowUpState, towerRows, TOWER_COLS } from '../components/ControlTower.jsx';
 import { useLocation } from 'react-router-dom';
 import { _rememberList as rememberList, peekList } from '../services/api.js';
 
@@ -184,7 +185,7 @@ function Select({ value, options, onChange }) {
 }
 
 /* ─── Generic add / edit modal ─── */
-function RecordModal({ kind, initial, defaults, title, onSave, onClose, saving, showMoney, clientNames, linksOf }) {
+function RecordModal({ kind, initial, defaults, title, onSave, onClose, saving, showMoney, clientNames, linksOf, followUpOf }) {
   const isEdit = !!initial;
   const askClient = kind !== 'clients' && !isEdit && !defaults?.clientId;      // logged from the Control Tower: pick the client here
   const [f, setF] = useState(() => ({ ...emptyRecord(kind), ...(isEdit ? initial : defaults) }));
@@ -196,6 +197,7 @@ function RecordModal({ kind, initial, defaults, title, onSave, onClose, saving, 
   const sections = FORMS[kind].filter(sec => showMoney || !sec.money);
   const missing = REQUIRED[kind].filter(k => !s(f[k]));
   const noClient = askClient && !f.clientId;
+  const pendingFu = kind === 'interactions' && !isEdit && f.clientId ? followUpOf?.(f.clientId) : '';
   const links = useMemo(() => (kind === 'interactions' && f.clientId ? linksOf?.(f.clientId) || [] : []), [kind, f.clientId, linksOf]);
   const dupName = kind === 'clients' && s(f.name) && clientNames.some(([id, n]) => norm(n) === norm(f.name) && id !== f.clientId);
   const similar = kind === 'clients' && s(f.name).length >= 3 && !dupName
@@ -237,6 +239,7 @@ function RecordModal({ kind, initial, defaults, title, onSave, onClose, saving, 
         {!!similar.length && <div className="c360-near modal"><AlertTriangle size={15} />
           <div><b>Similar client{similar.length > 1 ? 's' : ''} already in the directory:</b> {similar.map(x => `${x.client.name} (${x.client.clientId} · ${x.score}% match)`).join(', ')}
             <em>If this is the same organisation, open that profile instead of creating a second one.</em></div></div>}
+        {pendingFu && <label className="ep-tick" style={{ marginTop: 14 }}><input type="checkbox" checked={!!f._closes} onChange={e => set('_closes', e.target.checked)} />This completes the current follow-up: {pendingFu}</label>}
         <div style={{ display: 'flex', gap: 10, marginTop: 20, alignItems: 'center', flexWrap: 'wrap' }}>
           <button className="btn btn-cta" disabled={!!missing.length || noClient || saving || dupName} onClick={() => onSave(f)}>
             {saving ? 'Saving…' : isEdit ? 'Update' : 'Save'}</button>
@@ -311,7 +314,7 @@ function ClientCard({ c, kids, showMoney, onOpen, flag }) {
 }
 
 /* ─── Account profile ─── */
-function ClientProfile({ c, kids, rules, showMoney, perm, saving, nav, onBack, onEdit, onDelete, onAdd, onEditKid, onDeleteKid, onToggleAction, onFix, w, canSee, dups, onLink, onOpenClient, startTab, onStartTab, backLabel }) {
+function ClientProfile({ c, kids, rules, showMoney, perm, saving, nav, onBack, onEdit, onDelete, onAdd, onEditKid, onDeleteKid, onToggleAction, onFix, w, canSee, dups, onLink, onOpenClient, startTab, onStartTab, backLabel, onFollowUpDone }) {
   // Client 360 — everything the trackers hold for this client
   const [tab, setTab] = useState(startTab);
   const tabsRef = useRef(null);
@@ -460,7 +463,7 @@ function ClientProfile({ c, kids, rules, showMoney, perm, saving, nav, onBack, o
       <div ref={tabsRef} className="c360-tabs-anchor"><ProfileTabs tab={tab} onTab={k => { setTab(k); if (k === 'overview' || k === 'a360') onStartTab(k); }} bucket={bucket} sm={sm} showMoney={showMoney} /></div>
 
       {tab === 'a360' && <><AlertList sm={sm} showMoney={showMoney} onTab={goTab} />
-        <Account360 c={c} kids={kids} sm={sm} bucket={bucket} showMoney={showMoney} canSee={canSee} perm={perm} loading={w.loading} onEdit={onEdit} onAdd={onAdd} onEditKid={onEditKid} onTab={goTab} /></>}
+        <Account360 c={c} kids={kids} sm={sm} bucket={bucket} showMoney={showMoney} canSee={canSee} perm={perm} loading={w.loading} onEdit={onEdit} onAdd={onAdd} onEditKid={onEditKid} onTab={goTab} saving={saving} onFollowUpDone={onFollowUpDone} onToggleAction={onToggleAction} /></>}
       {tab !== 'overview' && tab !== 'a360' && <div className="c360-pane"><TrackerTab tab={tab} bucket={bucket} sm={sm} showMoney={showMoney} canSee={canSee} loading={w.loading} /></div>}
       {tab === 'overview' && <AlertList sm={sm} showMoney={showMoney} onTab={goTab} />}
 
@@ -479,10 +482,11 @@ function ClientProfile({ c, kids, rules, showMoney, perm, saving, nav, onBack, o
         {/* ── main column ── */}
         <div className="cl-col">
           {(c.nextFollowUp || c.nextAction) && (
-            <div className={`cl-next${daysFromToday(c.nextFollowUp) < 0 ? ' late' : ''}`}>
+            <div data-pf="nextFollowUp" className={`cl-next${daysFromToday(c.nextFollowUp) < 0 ? ' late' : ''}`}>
               <CalendarClock size={20} />
               <div><span>Next step</span><b>{c.nextAction || 'Follow up'}</b></div>
               <div className="cl-next-when">{c.nextFollowUp ? <>{fmtD(c.nextFollowUp)} {dueChip(c.nextFollowUp)}</> : <i>no date</i>}</div>
+              {perm.update && <button type="button" className="btn btn-outline btn-sm cl-add" disabled={saving} onClick={onFollowUpDone}><CheckCircle2 size={14} />Mark done</button>}
             </div>
           )}
 
@@ -570,7 +574,7 @@ function ClientProfile({ c, kids, rules, showMoney, perm, saving, nav, onBack, o
                     {kidBtns('interactions', it)}</div>
                   <div className="lv-tl-comment">{it.summary}</div>
                   {it.outcome && <div className="lv-tl-comment"><b>Outcome:</b> {it.outcome}</div>}
-                  {(it.nextStep || it.nextFollowUp) && <div className="lv-muted">Next: {[it.nextStep, it.nextFollowUp && `by ${fmtD(it.nextFollowUp)}`].filter(Boolean).join(' ')}</div>}
+                  {(it.nextStep || it.nextFollowUp) && <div className="lv-muted">Next: {[it.nextStep, it.nextFollowUp && `by ${fmtD(it.nextFollowUp)}`].filter(Boolean).join(' ')} <FollowUpState it={it} actions={kids.actions} canDo={perm.update} busy={saving} onDone={onToggleAction} /></div>}
                 </li>))}</ul>
             )}
           </Panel>
@@ -745,6 +749,8 @@ export default function ClientDirectory({ onRefreshed }) {
   useEffect(() => { if (loading || !data.clients.length) return undefined; const t = setTimeout(ensureWorld, 800); return () => clearTimeout(t); }, [loading, data.clients.length, ensureWorld]);
   // Keep the shared client list (pickers, name matching) in step with edits made on this page
   useEffect(() => { if (data.clients.length && peekList('client-dir:clients') !== data.clients) rememberList('client-dir:clients', data.clients); }, [data.clients]);
+  // …and the actions / interactions, so Founder's Desk and its reminders show a closed follow-up at once
+  useEffect(() => { if (data !== EMPTY_DATA) for (const k of ['actions', 'interactions']) if (peekList(`client-dir:${k}`) !== data[k]) rememberList(`client-dir:${k}`, data[k]); }, [data]);
   const dupMap = useMemo(() => duplicateClients(data.clients), [data.clients]);
   const unlinkedOpen = useMemo(() => (w.index ? w.index.unlinked.filter(u => !u.ignored) : null), [w.index]);
   useEffect(() => { try { localStorage.setItem('ercrm.clients.layout', layout); } catch { /* ignore */ } }, [layout]);
@@ -819,16 +825,63 @@ export default function ClientDirectory({ onRefreshed }) {
   const putLocal = (kind, rec, isNew) => setData(d => ({ ...d, [kind]: isNew ? [rec, ...d[kind]]
     : d[kind].map(x => (x[TABLES[kind].idKey] === rec[TABLES[kind].idKey] ? rec : x)) }));
 
-  /** Logging an interaction moves the client's Last Interaction / Next Follow-up forward. */
-  const bumpClient = async (clientId, it) => {
-    const c = data.clients.find(x => x.clientId === clientId); if (!c) return;
-    const ch = {};
-    if (it.date && (!c.lastInteraction || it.date > c.lastInteraction)) ch.lastInteraction = it.date;
-    if (it.nextFollowUp && it.nextFollowUp !== c.nextFollowUp) { ch.nextFollowUp = it.nextFollowUp; if (it.nextStep) ch.nextAction = it.nextStep; }
-    if (!Object.keys(ch).length) return;
+  /* Follow-ups live in ActionTable (services/followUps.js); the client row shows the earliest open one. */
+  const writeAction = async (rec, acts) => {
+    const isNew = !rec.actionId;
+    const row = isNew ? { ...emptyRecord('actions'), ...rec, actionId: nextId('actions', acts), createdOn: todayIso() } : rec;
+    await (isNew ? addRecord : updateRecord)('actions', row);
+    putLocal('actions', row, isNew);
+    return isNew ? [row, ...acts] : acts.map(a => (a.actionId === row.actionId ? row : a));
+  };
+  const writeClient = async (c, ch) => {
+    if (!c || !Object.keys(ch).length) return;
     const row = { ...c, ...ch, updatedBy: me, updatedOn: todayIso() };
     await updateRecord('clients', row); putLocal('clients', row, false);
   };
+  const clientOf = r => data.clients.find(x => (r.clientId ? x.clientId === r.clientId : norm(x.name) === norm(r.clientName)));
+  const newFollowUp = (c, action, due, context, x = {}) => ({ clientId: c.clientId, clientName: c.name, action: s(action) || DEFAULT_ACTION, due: due || '', erOwner: me, status: 'Open', priority: 'Medium', context, ...x });
+  const closed = a => ({ ...a, status: 'Done', closedOn: todayIso(), context: isFollowUp(a) ? closeNote(a.context, me) : a.context });
+  /** Closes the client's current follow-up. One without an action gets one, already closed, so the record is kept. */
+  const closeCurrent = async (c, acts) => {
+    const cur = currentAction(c, acts);
+    return writeAction(cur ? closed(cur) : closed(newFollowUp(c, c.nextAction, c.nextFollowUp, 'Client follow-up', { erOwner: c.owner || me })), acts);
+  };
+  const currentOf = c => ({ action: c.nextAction, due: c.nextFollowUp });
+
+  /** After an interaction is saved: its follow-up becomes (or updates) an action, then the client row follows. */
+  const followInteraction = async (it, prev, closes) => {
+    const c = clientOf(it); if (!c) return;
+    let acts = data.actions; const touched = [];
+    const has = r => needsFollowUp(r?.nextStep, r?.nextFollowUp);
+    if (closes && hasFollowUp(c)) { acts = await closeCurrent(c, acts); touched.push(currentOf(c)); }
+    if (!prev || s(prev.nextStep) !== s(it.nextStep) || (prev.nextFollowUp || '') !== (it.nextFollowUp || '')) {
+      const linked = prev && actionOfInteraction(it.interactionId, acts), open = linked && isOpenAction(linked) ? linked : null;
+      if (prev) touched.push({ action: prev.nextStep, due: prev.nextFollowUp });
+      if (has(it)) {
+        // a follow-up typed on the client earlier stays open as its own action
+        if (!prev && !closes && hasFollowUp(c) && !currentAction(c, acts)) acts = await writeAction(newFollowUp(c, c.nextAction, c.nextFollowUp, 'Client follow-up', { erOwner: c.owner || me }), acts);
+        acts = await writeAction(open ? { ...open, action: s(it.nextStep) || DEFAULT_ACTION, due: it.nextFollowUp || '' } : newFollowUp(c, it.nextStep, it.nextFollowUp, `From ${it.interactionId}`), acts);
+      } else if (open) acts = await writeAction({ ...open, status: 'Dropped' }, acts);
+    }
+    await writeClient(c, { ...clientChanges(c, acts, touched), ...(it.date && (!c.lastInteraction || it.date > c.lastInteraction) ? { lastInteraction: it.date } : {}) });
+  };
+  /** Follow-up changed on the client form: its action follows (cleared = done). */
+  const followClientEdit = async (prev, row) => {
+    const cur = currentAction(prev, data.actions);
+    if (!cur || (s(prev.nextAction) === s(row.nextAction) && (prev.nextFollowUp || '') === (row.nextFollowUp || ''))) return;
+    const base = { ...cur, clientId: row.clientId, clientName: row.name };
+    const acts = await writeAction(hasFollowUp(row) ? { ...base, action: s(row.nextAction) || DEFAULT_ACTION, due: row.nextFollowUp || '' } : closed(base), data.actions);
+    if (!hasFollowUp(row)) await writeClient(row, clientChanges(row, acts));
+  };
+  /** The main record is already saved when these run, so a failure is reported without undoing it. */
+  const follow = async job => { try { await job(); return true; } catch (e) { showToast(`⚠ Saved, but the follow-up could not be updated: ${e.message}. Press ↺ and check it.`); return false; } };
+  const markFollowUpDone = async c => {
+    setSaving(true);
+    try { const acts = await closeCurrent(c, data.actions); await writeClient(c, clientChanges(c, acts, [currentOf(c)])); showToast('✓ Follow-up marked done'); }
+    catch (e) { showToast('❌ ' + e.message); }
+    finally { setSaving(false); }
+  };
+  const followUpOf = useCallback(id => { const c = data.clients.find(x => x.clientId === id); return c && hasFollowUp(c) ? `${c.nextAction || DEFAULT_ACTION}${c.nextFollowUp ? ` (${fmtD(c.nextFollowUp)})` : ''}` : ''; }, [data.clients]);
 
   const save = async (kind, rec, isNew) => {
     const t = TABLES[kind];
@@ -845,16 +898,19 @@ export default function ClientDirectory({ onRefreshed }) {
         if (kind === 'programs') row.updatedOn = todayIso();
         if (kind === 'actions') row.createdOn = todayIso();
         if (kind === 'interactions') row.loggedBy = me;
+        const closes = row._closes; delete row._closes;
         await addRecord(kind, row);
         putLocal(kind, row, true);
+        let okFollow = true;
         if (kind === 'clients') setSelected(row.clientId);
-        if (kind === 'interactions') await bumpClient(row.clientId, row);
-        showToast(`✓ ${KIND_NOUN[kind][0].toUpperCase()}${KIND_NOUN[kind].slice(1)} added (${row[t.idKey]})`);
+        if (kind === 'interactions') okFollow = await follow(() => followInteraction(row, null, closes));
+        if (okFollow) showToast(`✓ ${KIND_NOUN[kind][0].toUpperCase()}${KIND_NOUN[kind].slice(1)} added (${row[t.idKey]})`);
       } else {
         let row = keepHidden(kind, rec);
         if (kind === 'clients') row = { ...row, updatedBy: me, updatedOn: todayIso() };
         if (kind === 'contacts' || kind === 'programs') row = { ...row, updatedOn: todayIso() };
         const prev = data[kind].find(x => x[t.idKey] === row[t.idKey]);
+        if (kind === 'actions' && isFollowUp(row) && (prev?.status === 'Done') !== (row.status === 'Done')) row = { ...row, context: row.status === 'Done' ? closeNote(row.context, me) : openNote(row.context) };
         await updateRecord(kind, row);
         putLocal(kind, row, false);
         // Renamed client → keep Client Name in step on its contacts / programs / actions / interactions
@@ -866,7 +922,9 @@ export default function ClientDirectory({ onRefreshed }) {
           }
           showToast(n ? `✓ Client renamed — ${n} linked record${n === 1 ? '' : 's'} updated` : '✓ Saved');
         } else showToast('✓ Saved');
-        if (kind === 'interactions') await bumpClient(row.clientId, row);
+        if (kind === 'interactions') await follow(() => followInteraction(row, prev, false));
+        if (kind === 'clients' && prev) await follow(() => followClientEdit(prev, row));
+        if (kind === 'actions') await follow(async () => { const c = clientOf(row); if (c) await writeClient(c, clientChanges(c, data.actions.map(a => (a.actionId === row.actionId ? row : a)), [prev, row])); });
       }
       setModal(null);
     } catch (e) { showToast('❌ ' + e.message); }
@@ -878,7 +936,14 @@ export default function ClientDirectory({ onRefreshed }) {
     const label = rec.fullName || rec.program || rec.action || rec.summary || rec[t.idKey];
     if (!window.confirm(`Delete ${KIND_NOUN[kind]} ${rec[t.idKey]} · ${String(label).slice(0, 80)}? This cannot be undone.`)) return;
     setSaving(true);
-    try { await deleteRecord(kind, rec[t.idKey]); setData(d => ({ ...d, [kind]: d[kind].filter(x => x[t.idKey] !== rec[t.idKey]) })); showToast('✓ Deleted'); }
+    try { await deleteRecord(kind, rec[t.idKey]); setData(d => ({ ...d, [kind]: d[kind].filter(x => x[t.idKey] !== rec[t.idKey]) }));
+      const okFollow = await follow(async () => {
+        const c = clientOf(rec); if (!c) return;
+        if (kind === 'actions') await writeClient(c, clientChanges(c, data.actions.filter(a => a.actionId !== rec.actionId), [rec]));
+        const a = kind === 'interactions' && actionOfInteraction(rec.interactionId, data.actions);
+        if (a && isOpenAction(a)) await writeClient(c, clientChanges(c, await writeAction({ ...a, status: 'Dropped' }, data.actions), [a]));
+      });
+      if (okFollow) showToast('✓ Deleted'); }
     catch (e) { showToast('❌ ' + e.message); }
     finally { setSaving(false); }
   };
@@ -952,7 +1017,7 @@ export default function ClientDirectory({ onRefreshed }) {
   })), [filtered, rules]);
   const dueBar = useMemo(() => filtered.map(c => {
     const tasks = [];
-    if (c.nextFollowUp) tasks.push({ key: 'nextFollowUp', label: c.nextAction ? `Follow up: ${c.nextAction.slice(0, 40)}` : 'Follow up', due: c.nextFollowUp });
+    if (c.nextFollowUp && !currentAction(c, kidsOf(c.clientId).actions)) tasks.push({ key: 'nextFollowUp', label: c.nextAction ? `Follow up: ${c.nextAction.slice(0, 40)}` : 'Follow up', due: c.nextFollowUp });
     if (c.contractEnd && !['Expired', 'Not required'].includes(c.contractStatus)) tasks.push({ key: 'contractEnd', label: 'Renew contract', due: addDays(c.contractEnd, -O.CONTRACT_WARN_DAYS) });
     kidsOf(c.clientId).actions.filter(a => isOpenAction(a) && a.due).forEach(a => tasks.push({ key: `act-${a.actionId}`, label: a.action.slice(0, 48), due: a.due }));
     return tasks.length ? { id: c.clientId, serial: c.clientId.replace(/^CL-0*/, ''), title: c.name, subtitle: c.owner ? `owner ${c.owner}` : '', tasks, row: c } : null;
@@ -1026,7 +1091,7 @@ export default function ClientDirectory({ onRefreshed }) {
       {toast && <div className="lv-toast">{toast}</div>}
       <datalist id="cl-names">{names.map(n => <option key={n} value={n} />)}</datalist>
       {modal && <RecordModal kind={modal.kind} initial={modal.rec} defaults={modal.defaults} title={modalTitle(modal)} showMoney={showMoney}
-        clientNames={clientNames} linksOf={linksOf} saving={saving} onClose={() => setModal(null)} onSave={r => save(modal.kind, r, !modal.rec)} />}
+        clientNames={clientNames} linksOf={linksOf} followUpOf={followUpOf} saving={saving} onClose={() => setModal(null)} onSave={r => save(modal.kind, r, !modal.rec)} />}
 
       {!(view === 'clients' && sel) && <>
         {view !== 'tower' && <div className="kpi-compact">
@@ -1090,7 +1155,7 @@ export default function ClientDirectory({ onRefreshed }) {
             </button>)}
           {sel ? (
             <ClientProfile c={sel} kids={kidsOf(sel.clientId)} rules={rules} showMoney={showMoney} perm={perm} saving={saving} nav={nav}
-              startTab={profTab} onStartTab={k => { setProfTab(k); keepChoice('profileTab', k); }} backLabel={backTo === 'tower' ? 'Control Tower' : 'All clients'}
+              onFollowUpDone={() => markFollowUpDone(sel)} startTab={profTab} onStartTab={k => { setProfTab(k); keepChoice('profileTab', k); }} backLabel={backTo === 'tower' ? 'Control Tower' : 'All clients'}
               onBack={() => { setSelected(null); if (backTo === 'tower') { setView('tower'); setBackTo('clients'); } }} onEdit={() => setModal({ kind: 'clients', rec: sel })} onDelete={removeClient}
               onAdd={k => openAdd(k)} onEditKid={(kind, rec) => setModal({ kind, rec })} onDeleteKid={removeKid}
               onToggleAction={toggleAction} onFix={f => fixField(sel, f)}

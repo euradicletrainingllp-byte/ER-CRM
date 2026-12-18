@@ -4,6 +4,7 @@
  * Every queue holds list items for KpiListModal, so a count and the records behind it can never differ.
  */
 import { clientSummary, emptyBucket, ecState, todayIso } from './client360.js';
+import { openFollowUps } from './followUps.js';
 import { poUsage, poStatus, splitIdx } from './poApi.js';
 import { egItem, propItem, inrS } from '../components/KpiListModal.jsx';
 
@@ -92,9 +93,11 @@ export function buildControlTower({ clients, kidsOf, index, ecRows = [], showMon
     if (txt(c.invoiceIssue)) put('invIssue', at(c, [txt(c.invoiceIssue), c.invoiceIssueOwner && `owner ${c.invoiceIssueOwner}`].filter(Boolean).join(' · ')));
 
     /* 6 · Relationships & meetings */
-    const nf = iso(c.nextFollowUp);
-    if (nf && days(today, nf) <= RULES.followUpDays) put('followUps', at(c, `${c.nextAction || 'Follow up'} · ${nf}`, { badge: nf < today ? 'Overdue' : nf === today ? 'Today' : '' }));
-    if (nf === today) put('today', at(c, c.nextAction || 'Follow up'));
+    for (const f of openFollowUps(c, kids.actions)) {
+      if (f.due && days(today, f.due) <= RULES.followUpDays) put('followUps', at(c, `${f.label} · ${f.due}`, { badge: f.due < today ? 'Overdue' : f.due === today ? 'Today' : '' }));
+      if (f.due === today) put('today', at(c, f.label));
+      if (!f.action && f.due && f.due < today) put('lateActions', at(c, `${f.label} · due ${f.due}${f.owner ? ` · ${f.owner}` : ''}`, { badge: `Overdue ${days(f.due, today)}d` }));
+    }
     if (c.clientType === 'Existing') {
       const t = lastTouchOf(c, kids, sm);
       if (!t || days(t, today) >= RULES.noContactDays) put('noContact', at(c, t ? `Last contact ${t}, ${days(t, today)} days ago` : 'No contact recorded'));

@@ -39,3 +39,6 @@
 .ct-fld span { font-size: 12px; color: var(--muted); }
 .ct-fld b { font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--navy); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ct-fld b.bad { color: #B4473A; } .ct-fld b.warn { color: #7A5C00; } .ct-fld b.ok { color: #0B7A36; }
+.ct-done { font-family: inherit; font-size: 12px; font-weight: 600; color: var(--purple); background: var(--white); border: 1px solid var(--mauve); border-radius: 8px; padding: 2px 9px; cursor: pointer; white-space: nowrap; }
+.ct-done:hover { background: #F3EAF2; } .ct-done:disabled { opacity: .5; cursor: default; }
+.ct-chip.ok { font-size: 12px; color: #0B7A36; background: #EAFBF0; }

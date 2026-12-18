@@ -7,6 +7,7 @@ import { useMemo, useState } from 'react';
 import { ShieldCheck, FileText, ReceiptText, CalendarDays, Wallet, Users, MessageSquare, Crosshair, Building2, Pencil, Plus } from 'lucide-react';
 import KpiListModal, { inrS } from './KpiListModal.jsx';
 import { buildControlTower, wonWithoutDates, poAwaited, lastTouchOf, npsOf, RULES } from '../services/controlTower.js';
+import { actionOfInteraction, isOpen, hasFollowUp } from '../services/followUps.js';
 import { splitIdx } from '../services/poApi.js';
 import { columnReady } from '../services/clientsApi.js';
 import { collectedOf } from '../services/money.js';
@@ -98,12 +99,20 @@ export function towerRows(args, can) {
 }
 export const TOWER_COLS = [['area', 'Area'], ['item', 'Item'], ['client', 'Client'], ['name', 'Record'], ['detail', 'Details'], ['status', 'Status'], ['value', 'Value']].map(([key, label]) => ({ key, label }));
 
+/** Follow-up state of one interaction: Mark done button, or when it was closed. Nothing for logs made before follow-ups had actions. */
+export function FollowUpState({ it, actions, canDo, busy, onDone }) {
+  const a = actionOfInteraction(it.interactionId, actions);
+  if (!a) return null;
+  if (isOpen(a)) return canDo ? <button type="button" className="ct-done" disabled={busy} onClick={() => onDone(a)}>Mark done</button> : <span className="ct-chip">Open</span>;
+  return <span className="ct-chip ok" title={a.context}>{a.status}{a.closedOn ? ` ${fmtD(a.closedOn, false)}` : ''}</span>;
+}
+
 /* ─── Account 360 ─── */
 const Fld = ({ l, children, tone }) => <div className="ct-fld"><span>{l}</span><b className={tone || ''}>{children === '' || children == null || children === false ? '—' : children}</b></div>;
 const Sec = ({ I, t, link, onLink, src, children }) => (
   <section className="ct-card ct-sec"><h2><I size={18} />{t}{link && <button type="button" className="ct-link" onClick={onLink}>{link}</button>}</h2><div className="ct-flds">{children}</div><small>{src}</small></section>);
 
-export function Account360({ c, kids, sm, bucket, showMoney, canSee, perm, loading, onEdit, onAdd, onEditKid, onTab }) {
+export function Account360({ c, kids, sm, bucket, showMoney, canSee, perm, loading, onEdit, onAdd, onEditKid, onTab, saving, onFollowUpDone, onToggleAction }) {
   if (!sm || !bucket) return <div className="lv-empty" style={{ margin: 14 }}>{loading ? 'Reading the trackers…' : 'Tracker data could not be loaded. Use “Re-read trackers” above.'}</div>;
   const people = kids.contacts.filter(p => !['Former contact', 'Left organisation'].includes(p.status));
   const poc = people.find(p => p.primary === 'Yes') || people[0];
@@ -137,7 +146,7 @@ export function Account360({ c, kids, sm, bucket, showMoney, canSee, perm, loadi
           <Fld l="Client engagement" tone={{ High: 'ok', Low: 'bad', Medium: 'warn' }[c.engagementLevel]}>{c.engagementLevel}</Fld>
           <Fld l="Growth opportunity">{c.opportunities}</Fld>
           <Fld l="Relationship risk" tone={c.health === 'Red' ? 'bad' : ''}>{c.riskReason || (c.health === 'Red' ? 'Health is Red' : '')}</Fld>
-          <Fld l="Next action">{[c.nextAction, fmtD(c.nextFollowUp, false)].filter(Boolean).join(', ')}</Fld>
+          <Fld l="Next action">{!hasFollowUp(c) ? '' : <>{[c.nextAction, fmtD(c.nextFollowUp, false)].filter(Boolean).join(', ')}{perm.update && hasFollowUp(c) && <> <button type="button" className="ct-done" disabled={saving} onClick={onFollowUpDone}>Mark done</button></>}</>}</Fld>
         </Sec>
         <Sec I={ShieldCheck} t="3. Empanelment & commercial" link="Open proposals" onLink={() => onTab('bd')} src="Client Directory, BD Tracker, PO Tracker">
           <Fld l="Empanelment status" tone={{ Active: 'ok', Pending: 'warn', Expired: 'bad' }[c.empanelStatus]}>{c.empanelStatus}</Fld><Fld l="Valid until">{fmtD(c.empanelUntil)}</Fld>
@@ -163,7 +172,7 @@ export function Account360({ c, kids, sm, bucket, showMoney, canSee, perm, loadi
         <section className="ct-card ct-sec"><h2><MessageSquare size={18} />{showMoney ? 6 : 5}. Interactions & next actions{perm.create && <button type="button" className="ct-link" onClick={() => onAdd('interactions')}><Plus size={13} />Log</button>}</h2>
           {!logs.length ? <p className="ct-muted">No interactions logged yet.</p> : <div className="table-wrap"><table className="lv-table"><thead><tr><th>Date / channel</th><th>Topic</th><th>Decision</th><th>Next action / date</th><th>Linked to</th><th /></tr></thead>
             <tbody>{logs.slice(0, 4).map(i => <tr key={i.interactionId}><td>{fmtD(i.date, false)}<br /><span className="lv-muted">{i.type}</span></td><td>{i.topic || txt(i.summary).slice(0, 50)}</td><td>{txt(i.outcome).slice(0, 90) || '—'}</td>
-              <td>{i.nextStep || '—'}<br /><span className="lv-muted">{fmtD(i.nextFollowUp, false)}</span></td><td>{i.linkedTo ? <span className="ct-chip">{i.linkedTo}</span> : '—'}</td>
+              <td>{i.nextStep || '—'}<br /><span className="lv-muted">{fmtD(i.nextFollowUp, false)}</span> <FollowUpState it={i} actions={kids.actions} canDo={perm.update} busy={saving} onDone={onToggleAction} /></td><td>{i.linkedTo ? <span className="ct-chip">{i.linkedTo}</span> : '—'}</td>
               <td>{perm.update && <button type="button" className="cl-icon-btn" aria-label="Edit interaction" title="Edit" onClick={() => onEditKid('interactions', i)}><Pencil size={14} /></button>}</td></tr>)}</tbody></table></div>}
           <small>Interaction log</small></section>
       </div>

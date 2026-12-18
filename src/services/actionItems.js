@@ -6,6 +6,7 @@
  * count per tracker, and the money / pipeline figures the founder needs.
  * Pure functions — no fetching, no saving. Same TAT and finance rules as the tracker pages.
  */
+import { currentAction, openFollowUps } from './followUps.js';
 import { financeDates, financeStage, totalOf } from '../pages/FinanceTracker.jsx';
 import { pendingItems, EC_RULES, CDT_RULES, FIN_RULES, BD_RULES, SOL_RULES, LEAD_RULES, VENDOR_RULES, CONSULTANT_RULES, CLIENT_RULES, toIso } from '../config/pendingFields.js';
 import { taskIsOpen } from '../config/taskOptions.js';
@@ -281,7 +282,7 @@ export function openTasks({ sol = [], eng = [], ops = [], cdt = [], leads = [], 
           ['Account owner', s(c.owner)], ['Next action', s(c.nextAction)], ['Last interaction', toIso(c.lastInteraction)]],
       };
       const fu = toIso(c.nextFollowUp);
-      if (fu) out.push({ ...base, id: `cl|${c.clientId}|fu`, label: s(c.nextAction) ? `Follow up: ${s(c.nextAction)}` : 'Client follow-up', due: fu });
+      if (fu && !currentAction(c, clients.actions)) out.push({ ...base, id: `cl|${c.clientId}|fu`, label: s(c.nextAction) ? `Follow up: ${s(c.nextAction)}` : 'Client follow-up', due: fu });
       const end = toIso(c.contractEnd);
       if (end && !['Expired', 'Not required'].includes(s(c.contractStatus)))
         out.push({ ...base, id: `cl|${c.clientId}|contract`, label: 'Renew client contract', due: addDaysIso(end, -CONTRACT_WARN_DAYS),
@@ -491,7 +492,7 @@ export function clientSummary(clients, eng = []) {
   const live = list.filter(c => ['Existing'].includes(s(c.clientType)) || s(c.relStatus) === 'Active');
   const atRisk = live.filter(c => ['Red', 'Amber'].includes(s(c.health)));
   const cold = live.filter(c => { const lt = lastTouch(c); return !lt || daysBetween(lt, t) > COLD_DAYS; });
-  const followWeek = list.filter(c => { const f = toIso(c.nextFollowUp); return f && f <= week; });
+  const followWeek = list.filter(c => openFollowUps(c, clients?.actions).some(f => f.due && f.due <= week));
   const openActs = (clients?.actions || []).filter(a => clientOpenAction(a));
   const noOwner = list.filter(c => !s(c.owner));
   const engCount = new Map();

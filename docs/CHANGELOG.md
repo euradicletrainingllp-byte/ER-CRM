@@ -618,3 +618,12 @@
 - Clean-up tab → "BD Client POCs not in the client's contacts" now lists additional POCs too (for older proposals).
 - quickAddContact: next Contact ID also counts contacts just added in this browser, so IDs do not repeat when Excel lags.
 - Files: SolutionTracker.jsx, DirectoryCleanup.jsx, directoryCache.js, utils/pocs.js (new). No manual setup.
+
+## 2026-12-18 — Client follow-ups can be marked done (ActionTable, no new columns)
+- Log Interaction with a Next Step / Next Follow-up Date also creates an action (Context "From INT-…", owner = who logged it). Mark done: next-step banner, interaction log, Account 360, or the Open actions tick → Status Done, Closed On, "Closed by <name>" in Context.
+- Client's Next Follow-up Date / Next Action = earliest open follow-up; cleared when none is left. Re-opening puts it back. Clearing it on the client form also closes its action.
+- Log Interaction: tick "This completes the current follow-up". Older follow-ups without an action get one when closed.
+- Reminders, Control Tower and Founder's Desk list each follow-up once and drop it when done.
+- Files: services/followUps.js (new, tested), ClientDirectory.jsx, ControlTower.jsx, controlTower.js, actionItems.js. No manual setup.
+- "No action needed" / "None" / "NA" with no date does not create an action.
+- Optional Excel formula column InteractionTable → `Follow-up Status` (Open / Done / Dropped / Not required / Not tracked) reads ActionTable; the CRM never writes it.
