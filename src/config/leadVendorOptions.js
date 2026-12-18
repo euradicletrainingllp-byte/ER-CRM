@@ -24,6 +24,7 @@ export const VENDOR_CATEGORIES = [
 ];
 export const VENDOR_UNITS = ['Lump sum', 'Per day', 'Per person', 'Per piece', 'Per hour', 'Per night', 'Per km', 'Per trip'];
 export const BILLABLE_OPTIONS = ['Billable to client', 'Not billable (EuRadicle cost)', 'Included in program fee'];
+export const SERVICE_STATUS = ['Requested', 'Confirmed', 'Delivered'];
 export const CLIENT_BILLING = ['To bill', 'Billed', 'Not applicable'];
 export const VENDOR_PAYMENT = ['Invoice awaited', 'To pay', 'Partly paid', 'Paid', 'On hold / disputed'];
 

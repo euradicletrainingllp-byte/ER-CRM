@@ -159,6 +159,21 @@ export const isValidTat = v => /^[+-]?\d+$/.test(s(v).replace(/\s+/g, ''));
 export const isApplicable = r => s(r.Applicable) !== 'NA' && s(r.Status) !== 'NA';
 export const isDone = r => s(r.Status) === 'Done';
 
+/**
+ * Library step of a task row. Checklists migrated on 2026-11-22 use the Seq as StepID (OPS-030 = Seq 30 =
+ * "Client SPOC & program brief", while OPS-030 in the Step Library is "Invoice raised") → those match by step name.
+ */
+const _names = new WeakMap();
+const stepKey = v => lc(s(v).replace(/\s+/g, ' '));
+export function resolveStep(row, stepsById = {}) {
+  const id = s(row?.StepID);
+  const oldId = /^OPS-(\d+)$/.exec(id);
+  if (!oldId || Number(oldId[1]) !== num(row.Seq)) return stepsById[id] || (id && !Object.keys(stepsById).length ? { id } : undefined);
+  let names = _names.get(stepsById);
+  if (!names) { names = Object.fromEntries(Object.values(stepsById).map(st => [stepKey(st.step), st])); _names.set(stepsById, names); }
+  return names[stepKey(row.Step)];
+}
+
 // ── Timeline ──────────────────────────────────────────────────────────────────
 /**
  * TAT from the program dates (2026-11-22 17:15):
@@ -177,7 +192,7 @@ export function buildTimeline(taskRows, eng, stepsById = {}, today = todayISO())
   let prevDue = created;
   let lastAnchor = 'Start';
   return rows.map(row => {
-    const step = stepsById[s(row.StepID)];
+    const step = resolveStep(row, stepsById);
     const anchor = step?.anchor || lastAnchor;       // custom steps take the anchor of the step before
     lastAnchor = anchor;
     const tat = fmtTat(row['TAT (days)']);

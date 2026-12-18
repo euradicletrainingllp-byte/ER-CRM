@@ -3,17 +3,17 @@
  * Pure UI — writes go through the callbacks from OpsChecklistV2.jsx. Rules: services/opsV2Travel.js
  */
 import { useState, useMemo } from 'react';
-import { TRIP_STATUSES, TRAVEL_MODES, TRAVELLER_ROLES, BILLABLE, tripStart, tripEnd, tripTotal, isActiveTrip, nightsOf, tripLabel, billableTravelTotal, monthGrid, tripsOnDay, inHotel } from '../../services/opsV2Travel.js';
-import { toISO, todayISO } from '../../services/opsV2Engine.js';
+import { TRIP_STATUSES, TRAVEL_MODES, TRAVELLER_ROLES, BILLABLE, tripStart, tripEnd, tripTotal, isActiveTrip, nightsOf, tripLabel, billableTravelTotal, monthGrid, tripsOnDay, inHotel, consultantsWithoutTrip } from '../../services/opsV2Travel.js';
+import { toISO, todayISO, engMode } from '../../services/opsV2Engine.js';
 
 const s = v => String(v ?? '').trim();
 const fmtD = iso => (iso ? new Date(iso + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '—');
 const inr = n => (n ? '₹' + Math.round(n).toLocaleString('en-IN') : '—');
-const ST_CLS = { Requested: 'yellow', Booked: 'info', Shared: 'green', Completed: 'gray', Cancelled: 'red' };
+export const ST_CLS = { Requested: 'yellow', Booked: 'info', Shared: 'green', Completed: 'gray', Cancelled: 'red' };
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const keyOf = e => s(e['EC Index']);
 
-const GROUPS = [
+export const GROUPS = [
   ['Traveller', [['Traveller'], ['Traveller Email'], ['Traveller Role', 'select', TRAVELLER_ROLES]]],
   ['Route', [['From City'], ['To City'], ['Travel Mode', 'select', TRAVEL_MODES]]],
   ['Onward', [['Onward Date', 'date'], ['Onward Time', 'time'], ['Onward Carrier / No'], ['Onward PNR']]],
@@ -22,8 +22,19 @@ const GROUPS = [
   ['Costs & billing', [['Travel Cost', 'number'], ['Stay Cost', 'number'], ['Local Cost', 'number'], ['Billable to Client', 'select', BILLABLE]]],
   ['Other', [['Local Transport'], ['Ticket Link'], ['Notes', 'textarea']]],
 ];
-const FIELDS = GROUPS.flatMap(([, f]) => f.map(x => x[0]));
-const norm = (k, v) => (['Onward Date', 'Return Date', 'Check-in', 'Check-out'].includes(k) ? toISO(v) : s(v));
+export const FIELDS = GROUPS.flatMap(([, f]) => f.map(x => x[0]));
+export const norm = (k, v) => (['Onward Date', 'Return Date', 'Check-in', 'Check-out'].includes(k) ? toISO(v) : s(v));
+
+/** One trip field: def = [column, type?, options?]. */
+export function TripField({ def: [k, type, opts], value, disabled, onChange }) {
+  const p = { className: 'form-input', disabled, value, onChange: e => onChange(e.target.value) };
+  return (
+    <label className={type === 'textarea' ? 'wide' : ''}>{k}
+      {type === 'select' ? <select {...p}><option value="">—</option>{opts.map(o => <option key={o}>{o}</option>)}</select>
+        : type === 'textarea' ? <textarea {...p} rows={2} /> : <input {...p} type={type || 'text'} min={type === 'number' ? 0 : undefined} />}
+    </label>
+  );
+}
 
 function TripDrawer({ trip, canEdit, canDelete, busy, onClose, onSave, onStatus, onDelete, onRaiseVendors }) {
   const init = Object.fromEntries(FIELDS.map(k => [k, norm(k, trip[k])]));
@@ -47,11 +58,7 @@ function TripDrawer({ trip, canEdit, canDelete, busy, onClose, onSave, onStatus,
             <div className="ov2-lbl">{g}</div>
             <div className="ov2-two">
               {fields.map(([k, type, opts]) => (
-                <label key={k} className={type === 'textarea' ? 'wide' : ''}>{k}
-                  {type === 'select' ? <select className="form-input" disabled={!canEdit} value={f[k]} onChange={e => setF(p => ({ ...p, [k]: e.target.value }))}><option value="">—</option>{opts.map(o => <option key={o}>{o}</option>)}</select>
-                    : type === 'textarea' ? <textarea className="form-input" rows={2} disabled={!canEdit} value={f[k]} onChange={e => setF(p => ({ ...p, [k]: e.target.value }))} />
-                    : <input className="form-input" type={type || 'text'} min={type === 'number' ? 0 : undefined} disabled={!canEdit} value={f[k]} onChange={e => setF(p => ({ ...p, [k]: e.target.value }))} />}
-                </label>
+                <TripField key={k} def={[k, type, opts]} value={f[k]} disabled={!canEdit} onChange={v => setF(p => ({ ...p, [k]: v }))} />
               ))}
             </div>
           </div>
@@ -104,12 +111,56 @@ function CalendarView({ trips, onOpen }) {
   );
 }
 
-export default function TravelDesk({ trips, engagements, canEdit, canDelete, busy, onSave, onStatus, onAddFromConsultants, onAddBlank, onDelete, onRaiseVendors, onPushEC, onCheck }) {
+/** "+ Add trip": pick the program, tick who is travelling, add. The first new trip opens for its details. */
+function AddTripModal({ programs, trips, initial, busy, onClose, onAdd }) {
+  const [k, setK] = useState(initial || '');
+  const [q, setQ] = useState('');
+  const [off, setOff] = useState([]);                // consultants un-ticked
+  const [other, setOther] = useState('');
+  const t0 = todayISO();
+  const endOf = e => toISO(e['End Date']) || toISO(e['Start Date']);
+  const list = programs.filter(e => !q || `${e.Company} ${e.Topic} ${e.Location} ${e['EG.ID']}`.toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => (endOf(a) < t0) - (endOf(b) < t0) || (endOf(a) < t0 ? endOf(b).localeCompare(endOf(a)) : endOf(a).localeCompare(endOf(b))));   // upcoming first, then latest past
+  const eng = programs.find(e => keyOf(e) === k);
+  const free = eng ? consultantsWithoutTrip(eng, trips) : [];
+  const names = [...free.filter(n => !off.includes(n)), s(other)].filter(Boolean);
+  const pick = id => { setK(id); setOff([]); setOther(''); };
+  const row = e => { const n = trips.filter(t => s(t['EC Index']) === keyOf(e) && isActiveTrip(t)).length;
+    return <><b>{s(e.Company)}</b><span>{s(e.Topic)}</span><small>{fmtD(toISO(e['Start Date']))} · {s(e.Location) || '—'} · {engMode(e)}{n ? ` · ${n} trip${n > 1 ? 's' : ''} already` : ''}</small></>; };
+  return (
+    <div className="modal-overlay" onClick={() => !busy && onClose()}>
+      <form className="modal-box ov2-modal" onClick={e => e.stopPropagation()} onSubmit={e => { e.preventDefault(); if (eng && names.length && !busy) onAdd(k, names); }}>
+        <div className="modal-title">Add trip</div>
+        {!eng ? <>
+          <div className="ov2-lbl">1. Which program?</div>
+          <input className="form-input wide" placeholder="🔍 Company, topic, city" value={q} onChange={e => setQ(e.target.value)} autoFocus />
+          <div className="ov2-modal-list">
+            {!list.length && <div className="ov2-empty">No program matches. A program needs an Ops Checklist first.</div>}
+            {list.map(e => <button key={keyOf(e)} type="button" className="ov2-ec" onClick={() => pick(keyOf(e))}>{row(e)}</button>)}
+          </div>
+        </> : <>
+          <div className="ov2-trip-prog"><div className="ov2-ec">{row(eng)}</div><button type="button" className="ov2-link sm" disabled={!!busy} onClick={() => pick('')}>Change program</button></div>
+          <div className="ov2-lbl">2. Who is travelling?</div>
+          {free.map(n => <label key={n} className="ov2-trip-who"><input type="checkbox" checked={!off.includes(n)} onChange={() => setOff(o => (o.includes(n) ? o.filter(x => x !== n) : [...o, n]))} /> {n}</label>)}
+          {!free.length && <div className="ov2-muted">Every consultant on this program already has a trip.</div>}
+          <input className="form-input wide" placeholder="Someone else (name)" value={other} onChange={e => setOther(e.target.value)} />
+        </>}
+        <div className="ov2-modal-foot">{busy && <span className="ov2-muted">{busy}</span>}
+          <button type="button" className="btn btn-outline btn-sm" onClick={onClose} disabled={!!busy}>Cancel</button>
+          {eng && <button className="btn btn-cta btn-sm" disabled={!names.length || !!busy}>{names.length > 1 ? `Add ${names.length} trips` : 'Add trip'}</button>}
+        </div>
+      </form>
+    </div>
+  );
+}
+
+export default function TravelDesk({ trips, engagements, canEdit, canDelete, busy, onSave, onStatus, onAdd, onDelete, onRaiseVendors, onPushEC, onCheck }) {
   const [view, setView] = useState('list');
   const [q, setQ] = useState('');
   const [stF, setStF] = useState('Open');
   const [prog, setProg] = useState('');
   const [openId, setOpenId] = useState('');
+  const [adding, setAdding] = useState(false);
   const engByKey = useMemo(() => Object.fromEntries(engagements.map(e => [keyOf(e), e])), [engagements]);
 
   if (!trips) return (
@@ -144,11 +195,7 @@ export default function TravelDesk({ trips, engagements, canEdit, canDelete, bus
           {progOptions.map(e => <option key={keyOf(e)} value={keyOf(e)}>{s(e.Company)} · {fmtD(toISO(e['Start Date']))}</option>)}
         </select>
         {busy && <span className="ov2-muted">{busy}</span>}
-        {canEdit && prog && <>
-          <button className="btn btn-primary btn-sm ov2-push" disabled={!!busy} onClick={() => onAddFromConsultants(prog)}>+ Trips for consultants</button>
-          <button className="btn btn-outline btn-sm" disabled={!!busy} onClick={() => onAddBlank(prog)}>+ Blank trip</button>
-        </>}
-        {canEdit && !prog && <span className="ov2-muted ov2-push">Pick a program to add trips</span>}
+        {canEdit && <button className="btn btn-primary btn-sm ov2-push" disabled={!!busy} onClick={() => setAdding(true)}>+ Add trip</button>}
       </div>
 
       <div className="ov2-lib-main">
@@ -157,7 +204,7 @@ export default function TravelDesk({ trips, engagements, canEdit, canDelete, bus
             <table className="ov2-table">
               <thead><tr><th>Traveller</th><th>Route</th><th>Onward</th><th>Return</th><th>Stay</th><th>Mode · PNR</th><th>Cost</th><th>Status</th><th>Vendor rows</th></tr></thead>
               <tbody>
-                {!filtered.length && <tr><td colSpan={9} className="ov2-empty">No trips{prog ? ' for this program yet — use “+ Trips for consultants”' : ''}.</td></tr>}
+                {!filtered.length && <tr><td colSpan={9} className="ov2-empty">No trips{prog ? ' for this program yet — use “+ Add trip”' : ''}.</td></tr>}
                 {Object.entries(byProg).map(([k, list]) => {
                   const e = engByKey[k] || {};
                   const bill = billableTravelTotal(list);
@@ -190,6 +237,12 @@ export default function TravelDesk({ trips, engagements, canEdit, canDelete, bus
           onClose={() => setOpenId('')} onSave={onSave} onStatus={onStatus} onRaiseVendors={onRaiseVendors}
           onDelete={async t => { if (await onDelete(t)) setOpenId(''); }} />}
       </div>
+      {adding && <AddTripModal programs={progOptions} trips={trips} initial={prog} busy={busy} onClose={() => setAdding(false)}
+        onAdd={async (k, names) => {
+          const id = await onAdd(k, names);
+          if (!id) return;
+          setAdding(false); setView('list'); setQ(''); setStF('Open'); if (prog && prog !== k) setProg(''); setOpenId(id);
+        }} />}
     </div>
   );
 }

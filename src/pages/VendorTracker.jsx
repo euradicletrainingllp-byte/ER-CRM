@@ -18,10 +18,10 @@ import { LinkButton } from '../components/LinkButton.jsx';
 import { usePermissions } from '../hooks/usePermissions.js';
 import { usePermissionsContext } from '../context/PermissionsContext.jsx';
 import { peekList, peekAllEngagements, getAllEngagementsCached } from '../services/api.js';
-import { getVendorServices, addVendorService, updateVendorService, deleteVendorService, nextServiceId, vendorTotals } from '../services/leadsVendorsApi.js';
+import { getVendorServices, addVendorService, updateVendorService, deleteVendorService, nextServiceId, vendorTotals, vendorHasServiceStatus } from '../services/leadsVendorsApi.js';
 import { pendingItems, VENDOR_RULES } from '../config/pendingFields.js';
 import {
-  VENDOR_CATEGORIES, BILLABLE_OPTIONS, CLIENT_BILLING, VENDOR_PAYMENT, isBillable,
+  VENDOR_CATEGORIES, SERVICE_STATUS, BILLABLE_OPTIONS, CLIENT_BILLING, VENDOR_PAYMENT, isBillable,
   VENDOR_INVOICE_EXPECTED_DAYS, CLIENT_BILLING_DAYS, VENDOR_PAYMENT_DAYS,
 } from '../config/leadVendorOptions.js';
 import { clientIndustry } from '../services/directoryCache.js';
@@ -59,7 +59,7 @@ const EMPTY = {
   serviceDate: '', quantity: '', unit: 'Lump sum', rate: '', amount: '', gst: '', total: '', requestedBy: '',
   billable: 'Billable to client', clientBilling: 'To bill', clientInvoiceRef: '', clientInvoiceDate: '',
   vendorInvoiceNo: '', vendorInvoiceDate: '', vendorInvoiceLink: '', paymentStatus: 'Invoice awaited', paidAmount: '', paidDate: '',
-  comments: '', createdBy: '',
+  comments: '', createdBy: '', serviceStatus: 'Requested',
 };
 
 function ServiceModal({ initial, prefill, onSave, onClose, saving, engagements, vendors, names, me }) {
@@ -131,6 +131,7 @@ function ServiceModal({ initial, prefill, onSave, onClose, saving, engagements, 
           <div data-pf="total">
             <Field label="Total Cost (₹)"><input className="form-input" inputMode="decimal" value={f.cost} onChange={e => set('cost', e.target.value.replace(/[^0-9.]/g, ''))} placeholder="All items, incl. GST" style={{ fontWeight: 700 }} /></Field>
           </div>
+          {vendorHasServiceStatus() && <Field label="Service Status"><Select value={f.serviceStatus} options={SERVICE_STATUS} onChange={v => set('serviceStatus', v)} /></Field>}
         </div>
 
         <div className="lv-form-section">Billing to client</div>
@@ -177,6 +178,7 @@ function ServicePanel({ v, canEdit, onEdit, onDelete, onQuick, saving }) {
             {toBill(v) && <span className="lv-pill lv-st-hold">To bill client</span>}
             {v.clientBilling === 'Billed' && <span className="lv-pill lv-st-won">Billed to client</span>}
             {!isBillable(v.billable) && <span className="lv-pill lv-st-new">{v.billable || 'Billing not set'}</span>}
+            {v.serviceStatus && <span className={`lv-pill ${v.serviceStatus === 'Delivered' ? 'lv-st-won' : v.serviceStatus === 'Confirmed' ? 'lv-st-prog' : 'lv-st-hold'}`}>Service: {v.serviceStatus}</span>}
             <span className={`lv-pill ${v.paymentStatus === 'Paid' ? 'lv-st-won' : toPay(v) ? 'lv-st-prog' : 'lv-st-hold'}`}>Vendor: {v.paymentStatus || '—'}</span>
           </div>
         </div>
@@ -402,7 +404,7 @@ export default function VendorTracker({ onRefreshed }) {
         <ExportButton page="vendors" filename="Vendor Service Tracker" sheetName="Vendor Services" rows={() => filtered}
           columns={[['Service ID', 'serviceId'], ['Vendor Name', 'vendorName'], ['Vendor Contact', 'vendorContact'], ['Service Category', 'category'], ['Service Description', 'description'],
             ['Client', 'client'], ['Program', 'program'], ['EG ID', 'egId'], ['Engagement Index', 'engagementKey'], ['Service Date', 'serviceDate'],
-            ['Total Cost', 'total'], ['Requested By', 'requestedBy'], ['Billable to Client', 'billable'], ['Client Billing Status', 'clientBilling'],
+            ['Total Cost', 'total'], ['Requested By', 'requestedBy'], ['Service Status', 'serviceStatus'], ['Billable to Client', 'billable'], ['Client Billing Status', 'clientBilling'],
             ['Client Invoice Ref', 'clientInvoiceRef'], ['Client Invoice Date', 'clientInvoiceDate'], ['Vendor Invoice No', 'vendorInvoiceNo'], ['Vendor Invoice Date', 'vendorInvoiceDate'],
             ['Vendor Payment Status', 'paymentStatus'], ['Paid Amount', 'paidAmount'], ['Paid Date', 'paidDate'], ['Comments', 'comments']].map(([label, key]) => ({ label, key }))} />
         {canCreate('vendors') && <button className="btn btn-primary btn-sm" onClick={() => setModal('add')}>+ Add Service</button>}

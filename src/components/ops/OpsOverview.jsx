@@ -11,7 +11,7 @@ const fmtD = iso => (iso ? new Date(iso + 'T00:00:00').toLocaleDateString('en-IN
 const ACTIVE = e => !['Closed', 'Delivered'].includes(s(e?.['Checklist Status']));
 const STATUS_CLS = { 'Not Started': 'gray', 'In Progress': 'info', Waiting: 'yellow', Blocked: 'red', Done: 'green', NA: 'gray' };
 
-export default function OpsOverview({ timelines, engByKey, phases = [], myEmail, today, scopeAll, setScopeAll, canEdit, onStatus, onOpen, todoIds, onTodo, busy, ecIssues = {} }) {
+export default function OpsOverview({ timelines, engByKey, phases = [], myEmail, today, scopeAll, setScopeAll, canEdit, onStatus, onOpen, todoIds, onTodo, busy, ecIssues = {}, linkOf = () => ({}) }) {
   const [pick, setPick] = useState(null);            // { k, phase }
   const week = addDays(today, 7);
 
@@ -129,15 +129,15 @@ export default function OpsOverview({ timelines, engByKey, phases = [], myEmail,
                 <tbody>
                   {!selItems.length && <tr><td colSpan={5} className="ov2-empty">All done.</td></tr>}
                   {selItems.map((t, i) => {
-                    const d = daysBetween(today, t.due); const id = s(t.row.TaskID);
+                    const d = daysBetween(today, t.due); const id = s(t.row.TaskID); const link = linkOf(t.row); const locked = link.kind === 'locked';
                     return (
                       <tr key={`${id}-${i}`} className={t.overdue ? 'late' : ''}>
-                        <td>{t.row.Step}</td>
+                        <td>{t.row.Step}{locked && <div className="ov2-src wait" title={link.why}>Waiting for {link.source}</div>}</td>
                         <td className="ov2-muted">{s(t.row['Owner Names']) || '—'}</td>
                         <td><span className={t.overdue ? 'ov2-due late' : d <= 2 ? 'ov2-due soon' : 'ov2-due'}>{fmtD(t.due)}<small>{t.overdue ? ` · ${-d}d late` : d === 0 ? ' · today' : ` · in ${d}d`}</small></span></td>
-                        <td>{canEdit ? <select className={`form-input ov2-status ${STATUS_CLS[s(t.row.Status)] || ''}`} value={s(t.row.Status) || 'Not Started'} onChange={e => onStatus(t.row, e.target.value)}>{STATUSES.filter(x => x !== 'NA').map(x => <option key={x}>{x}</option>)}</select> : s(t.row.Status)}</td>
+                        <td>{canEdit ? <select className={`form-input ov2-status ${STATUS_CLS[s(t.row.Status)] || ''}`} value={s(t.row.Status) || 'Not Started'} onChange={e => onStatus(t.row, e.target.value)}>{STATUSES.filter(x => x !== 'NA' && !(locked && x === 'Done')).map(x => <option key={x}>{x}</option>)}</select> : s(t.row.Status)}</td>
                         <td className="ov2-ovw-act">
-                          {canEdit && <button className="btn btn-cta btn-sm" onClick={() => onStatus(t.row, 'Done')}>Mark done</button>}
+                          {canEdit && !locked && <button className="btn btn-cta btn-sm" onClick={() => onStatus(t.row, 'Done')}>Mark done</button>}
                           {todoIds.has(id) ? <span className="ov2-todo-in">✓ In To-Do</span>
                             : eligible(t) && <button className="btn btn-outline btn-sm" disabled={busy === 'todo'} onClick={() => onTodo([t])}>+ To-Do</button>}
                         </td>

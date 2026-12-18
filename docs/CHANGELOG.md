@@ -627,3 +627,28 @@
 - Files: services/followUps.js (new, tested), ClientDirectory.jsx, ControlTower.jsx, controlTower.js, actionItems.js. No manual setup.
 - "No action needed" / "None" / "NA" with no date does not create an action.
 - Optional Excel formula column InteractionTable → `Follow-up Status` (Open / Done / Dropped / Not required / Not tracked) reads ActionTable; the CRM never writes it.
+
+## 2026-12-19 — Ops Checklist follows the other trackers
+- Synced steps: engagement confirmed (EC), contract / PO (PO Tracker, else EC), travel + stay + itinerary (Travel Desk), pre-work + EV + PM (Content Dev), printing + delivery + books (Vendor Services), invoice + follow-up + payment (Finance). The other steps stay manual.
+- Runs on every page load / ↺ (all checklists), on the new ⟳ Refresh of an engagement, and on opening one (copies in memory). A tracker that cannot be read changes nothing.
+- Synced Done / NA steps are read-only with a source tag; "Set manually" needs a reason, "Resume sync" undoes it. Tracker goes back → step reopens. Dates typed by Operations are kept ("Follow <tracker>" to switch).
+- Client SPOC (PO Tracker, else Client Directory primary contact when blank) and participants (EC) fill the program details.
+- Fix: checklists migrated on 22 Nov use Seq as StepID; steps are now matched by name (resolveStep), so finance steps fill and End-anchored due dates use the End Date.
+- Files: opsSyncRules.js, opsSources.js, test/opsSyncRules.test.js (new); opsEcSync.js, opsV2Engine.js, opsV2Travel.js, addToTrackers.js, leadsVendorsApi.js, leadVendorOptions.js, VendorTracker.jsx, OpsChecklistV2.jsx, OpsOverview.jsx, opsV2.css. Backup: backups/pre-ops-tracker-sync-2026-12-19.tgz.
+- Manual: OpsTaskTable + Filled From, Override Reason (until then: fill only, no lock / reopen / NA / override). VendorServiceTable + Service Status (Requested / Confirmed / Delivered), mapped in VENDOR_CRUD create + update.
+- Check by hand: T-00483 (Pidilite, EC 639, Client SPOC & program brief) was ticked by an invoice date.
+
+## 2026-12-19 — Travel Desk: "+ Add trip" first, My Tasks button no longer covers Save
+- One "+ Add trip" button, always shown: pick the program, tick consultants and / or type another name, add. The new trip opens for its details. Replaces "+ Trips for consultants" and "+ Blank trip".
+- Floating My Tasks button is hidden while a trip is open; checklist lists scroll clear of it.
+- Files: TravelDesk.jsx, OpsChecklistV2.jsx, opsV2Travel.js, opsV2.css, test/opsV2Travel.test.js. No manual setup.
+
+## 2026-12-19 — Trip popup on the checklist's travel steps
+- Travel, stay and itinerary steps (applicable only) show "Add trip" or the traveller + status; it opens a popup over the checklist: who is travelling → 8 main fields (the rest under More details) → Mark booked → Send itinerary → Close trip. Each button saves first. Travel Desk tab unchanged.
+- Files: components/ops/TripPopup.jsx (new), TravelDesk.jsx, OpsChecklistV2.jsx, opsV2Travel.js, opsV2.css. No manual setup. Backup: backups/pre-trip-popup-2026-12-19.tgz.
+
+## 2026-12-19 — Vendor popup on the checklist's vendor steps
+- Steps with a Vendor Category other than Travel / Stay (printing, delivery, books, stationery mail) show "Add vendor service" or the vendor + status; the popup adds, edits and moves it Requested → Confirmed → Delivered. Each button saves first, on a fresh copy of the row. "Remove request" only while Requested (Delete access).
+- Replaces "Raise vendor request" on those steps. Vendor Services page unchanged (billing and payment stay there).
+- Files: components/ops/VendorPopup.jsx (new), OpsChecklistV2.jsx, opsSyncRules.js, test/opsSyncRules.test.js. Backup: backups/pre-vendor-popup-2026-12-19.tgz.
+- Manual: the status buttons need VendorServiceTable + Service Status (mapped in VENDOR_CRUD create + update).

@@ -365,3 +365,49 @@
 .ov2-drill-title .ov2-link { align-self: flex-start; font-size: 12px; }
 .ov2-drill-title .ov2-pill { align-self: flex-start; white-space: normal; }
 .ov2-eclink { margin-left: 6px; font-size: 9.5px; font-weight: 700; color: #6b4a00; background: var(--warning-lt); border-radius: 4px; padding: 0 4px; vertical-align: middle; }
+
+/* Tracker sync (2026-12-19): source tag under a step, sync line in the step details, engagement refresh */
+.ov2-src { display: inline-flex; align-items: center; gap: 4px; margin-top: 3px; padding: 0 6px; border: 0; border-radius: 4px; background: #F3EAF2; color: #7A3F76; font: inherit; font-size: 10.5px; line-height: 16px; text-decoration: none; cursor: pointer; }
+.ov2-src:hover { text-decoration: underline; }
+.ov2-src.wait { background: #F2F2F2; color: var(--muted, #6b7280); }
+.ov2-src.manual { background: var(--warning-lt); color: #6b4a00; cursor: default; text-decoration: none; }
+.ov2-sync { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; font-size: 12px; }
+.ov2-sync form { display: flex; gap: 6px; flex: 1 1 260px; }
+.ov2-sync form .form-input { height: 28px; font-size: 12px; min-width: 0; }
+.ov2-refresh { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.ov2-refresh small { color: var(--muted, #6b7280); font-weight: 400; }
+.ov2-refresh .spin { animation: ov2-spin 1s linear infinite; }
+@keyframes ov2-spin { to { transform: rotate(360deg); } }
+
+/* Floating My Tasks button: hidden while a trip is open (it covered Save / Close); lists scroll clear of it */
+body:has(.ov2-drawer) .tkf-launch { display: none; }
+.ov2 .ov2-tl::after { content: ''; display: block; height: 56px; }
+.ov2-trip-prog { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; border: 1px solid var(--border); border-radius: 8px; padding-right: 12px; }
+.ov2-trip-prog .ov2-ec { border: 0; cursor: default; background: none; }
+.ov2-trip-prog .ov2-link { flex: none; }
+.ov2-trip-who { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 13px; color: var(--navy); cursor: pointer; }
+.ov2-modal .ov2-lbl { margin: 0 0 6px; }
+.ov2-modal .ov2-trip-who + .form-input, .ov2-modal .ov2-muted + .form-input { margin-top: 6px; }
+
+/* Trip popup on the travel / stay / itinerary steps */
+.ov2-trip-btn { display: inline-flex; align-items: center; gap: 5px; margin: 4px 0 0 0; padding: 1px 8px; border: 1px solid var(--navy); border-radius: 6px; background: var(--white); color: var(--navy); font: inherit; font-size: 11px; font-weight: 600; line-height: 18px; cursor: pointer; }
+.ov2-src + .ov2-trip-btn { margin-left: 6px; }
+.ov2-trip-btn:hover { background: #F3EAF2; }
+.ov2-trip-btn.add { background: var(--navy); color: #fff; }
+.ov2-trip-btn.add:hover { background: var(--purple); }
+.ov2-trip-pop { max-height: 90vh; overflow-y: auto; }
+.ov2-trip-pop .modal-title { margin-bottom: 12px; }
+.ov2-trip-pop .modal-title .ov2-muted { font-size: 12px; font-weight: 400; margin-top: 2px; }
+.ov2-trip-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.ov2-trip-tabs button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; background: none; color: var(--navy); font: inherit; font-size: 12px; cursor: pointer; }
+.ov2-trip-tabs button.on { border-color: var(--mauve); background: #F3EAF2; font-weight: 600; }
+.ov2-trip-tabs button.add { border-style: dashed; }
+.ov2-trip-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+.ov2-trip-fields label { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 12px; color: var(--muted); }
+.ov2-trip-fields .wide { grid-column: 1 / -1; }
+.ov2-trip-more { margin: 12px 0 8px; }
+.ov2-trip-more summary { margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--purple); cursor: pointer; }
+.ov2-trip-miss { margin-top: 6px; padding: 5px 10px; border-radius: 6px; background: var(--warning-lt); color: #6b4a00; font-size: 12px; }
+.ov2-trip-msg { margin-bottom: 10px; padding: 5px 10px; border-radius: 6px; background: #F2F2F2; color: var(--navy); font-size: 12px; }
+.ov2-trip-cancel { margin-right: auto; }
+@media (max-width: 600px) { .ov2-trip-fields { grid-template-columns: 1fr; } }

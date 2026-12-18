@@ -7,12 +7,13 @@
  * 2. Program data — Company, EG.ID, dates, Topic, Sector, Service Type, Offering, Location, Days,
  *                   Consultants, EC Status, Contract Type / Status are copied from the EC when they differ.
  * 3. Status       — EC Cancelled → Checklist "Closed"; EC Delivered → "Delivered" (from Not Started / In Preparation).
- * 4. Auto-fill    — steps the EC already answers are marked Done. Completed On = the date the checklist was
- *                   opened (Checklist Created On), or the EC date when the EC has one (invoice / payment).
- *                   Never un-does a step and never touches NA steps.
+ * 4. Steps        — every step with a rule in opsSyncRules.js follows its tracker (EC, Finance, PO, Travel Desk,
+ *                   Content Dev, Vendor Services). Completed On = the tracker's date, else Checklist Created On.
  *                   Facilitator calendar block (OPS-004) and Feedback report (OPS-026) stay manual.
+ * 5. Client SPOC  — PO Tracker, else the Client Directory primary contact (blank cells only). Participants from the EC.
  */
 import { toISO } from './opsV2Engine.js';
+import { resultFor, syncPatch } from './opsSyncRules.js';
 
 const s = v => String(v ?? '').trim();
 const norm = v => s(v).replace(/\s+/g, ' ').toLowerCase();
@@ -71,71 +72,66 @@ export function linkFor(eng, ecRows, byKey = indexEc(ecRows)) {
 export const indexEc = rows => Object.fromEntries((rows || []).map(r => [s(r.engagementKey), r]));
 
 /** EngagementTable patch from the EC (only changed fields) → { patch, changes: [[field, from, to]] } */
-export function engPatchFromEc(eng, ec) {
+export function engPatchFromEc(eng, ec, { poSpoc = '', dirSpoc = '' } = {}) {
   const patch = {}; const changes = [];
   for (const [f, get] of EC_FIELDS) {
     const v = get(ec);
     if (f === 'EG.ID' && !v) continue;
     if (!same(f, eng[f], v)) { patch[f] = v; changes.push([f, s(eng[f]), v]); }
   }
+  const put = (f, v) => { if (s(v) && norm(eng[f]) !== norm(v)) { patch[f] = v; changes.push([f, s(eng[f]), s(v)]); } };
+  if (num(ec.pax) > 0 && num(eng['No of Participants']) !== num(ec.pax)) put('No of Participants', num(ec.pax));   // EC blank → the checklist's own number stays
+  put('Client SPOC', s(poSpoc) || (s(eng['Client SPOC']) ? '' : s(dirSpoc)));
   const st = norm(ec.status); const cs = s(eng['Checklist Status']) || 'Not Started';
   if (st.startsWith('cancel') && cs !== 'Closed') { patch['Checklist Status'] = 'Closed'; changes.push(['Checklist Status', cs, 'Closed']); }
   else if (st === 'delivered' && ['Not Started', 'In Preparation'].includes(cs)) { patch['Checklist Status'] = 'Delivered'; changes.push(['Checklist Status', cs, 'Delivered']); }
   return { patch, changes };
 }
 
-// ── Auto-fill rules: StepID → (ec, eng) → false | { on?: ISO date, why } ──────────
-const PO_OK = ['received', 'under contract', 'sow', 'under sow', 'email confirmation', 'email', 'complimentary'];
-const PAID = ['paid', 'received'];
-const INVOICED = [...PAID, 'invoice raised', 'partly received', 'partially received'];
-const LIVE = ['scheduled', 'delivered', 're-schedule', 'rescheduled'];
-export const AUTO_RULES = {
-  'OPS-001': ec => has(ec.status, LIVE) && { why: `EC status ${s(ec.status)}` },
-  'OPS-002': ec => has(ec.poStatus, PO_OK) && { why: `EC PO status ${s(ec.poStatus)}` },
-  'OPS-030': ec => (toISO(ec.invoice) || has(ec.payment, INVOICED)) && { on: toISO(ec.invoice), why: toISO(ec.invoice) ? `EC invoice date ${toISO(ec.invoice)}` : `EC payment ${s(ec.payment)}` },
-  'OPS-031': ec => has(ec.payment, PAID) && { on: toISO(ec.receivedDate), why: `EC payment ${s(ec.payment)}` },
-  'OPS-032': ec => has(ec.payment, PAID) && { on: toISO(ec.receivedDate), why: `EC payment ${s(ec.payment)}` },
-};
-
-/** Task patches for one program → [{ id, patch, why }]. createdOn = Checklist Created On (default completion date). */
-export function autoFillPatches(taskRows, ec, createdOn, today) {
+// ── Steps ─────────────────────────────────────────────────────────────────────
+/** Task patches for one program → [{ id, patch, why }]. opts: { src, stepsById, hasCols, results } (results is filled: TaskID → rule result). */
+export function autoFillPatches(taskRows, ec, createdOn, today, { src = {}, stepsById = {}, hasCols = false, results = {} } = {}) {
   const out = [];
   for (const t of taskRows || []) {
-    const rule = AUTO_RULES[s(t.StepID)];
-    if (!rule || s(t.Status) === 'Done' || s(t.Status) === 'NA' || s(t.Applicable) === 'NA') continue;
-    const hit = rule(ec);
-    if (!hit) continue;
-    let on = toISO(hit.on) || toISO(createdOn) || today;
-    if (today && on > today) on = today;
-    const note = `Auto-filled from EC (${hit.why})`;
-    out.push({ id: s(t.TaskID), patch: { Status: 'Done', 'Completed On': on, Comments: s(t.Comments) ? `${s(t.Comments)} · ${note}` : note }, why: hit.why });
+    const res = resultFor(t, { ec, src, stepsById, today });
+    if (res !== undefined) results[s(t.TaskID)] = res;
+    const patch = syncPatch(t, res, { today, createdOn, hasCols });
+    if (patch) out.push({ id: s(t.TaskID), patch, why: res.why });
   }
   return out;
 }
 
-/** Whole plan for every checklist. dupTaskIds: TaskIDs that appear twice (never patched — Excel would hit the wrong row). */
-export function planEcSync({ engagements = [], tasks = [], ecRows = [], dupTaskIds = [], today }) {
+/**
+ * Whole plan for every checklist (or only `keys`). src = opsSources.indexSources().
+ * dupTaskIds: TaskIDs that appear twice (never patched — Excel would hit the wrong row).
+ * results: TaskID → rule result, for the tags on the page.
+ */
+export function planEcSync({ engagements = [], tasks = [], ecRows = [], dupTaskIds = [], today, src = {}, stepsById = {}, hasCols = false, keys = null }) {
   const byKey = indexEc(ecRows);
   const dup = new Set(dupTaskIds.map(s));
+  const only = keys ? new Set(keys.map(s)) : null;
   const tasksBy = {};
   for (const t of tasks) (tasksBy[s(t['EC Index'])] ||= []).push(t);
-  const plan = { programs: [], mismatches: [], missing: [] };
+  const plan = { programs: [], mismatches: [], missing: [], results: {}, checked: [] };
   for (const eng of engagements) {
     const k = s(eng['EC Index']);
-    if (!k) continue;
+    if (!k || (only && !only.has(k))) continue;
+    plan.checked.push(k);
     const link = linkFor(eng, ecRows, byKey);
     if (!link.ec) { (link.how === 'missing' ? plan.missing : plan.mismatches).push({ k, eng, ...link }); continue; }
-    const { patch, changes } = engPatchFromEc(eng, link.ec);
-    const fills = autoFillPatches((tasksBy[k] || []).filter(t => !dup.has(s(t.TaskID))), link.ec, eng['Checklist Created On'], today);
+    const { patch, changes } = engPatchFromEc(eng, link.ec, {
+      poSpoc: (src.posBy?.[k] || []).map(p => s(p.spoc)).find(Boolean), dirSpoc: src.spocOf?.(eng.Company) });
+    const fills = autoFillPatches((tasksBy[k] || []).filter(t => !dup.has(s(t.TaskID))), link.ec, eng['Checklist Created On'], today,
+      { src, stepsById, hasCols, results: plan.results });
     if (changes.length || fills.length) plan.programs.push({ k, eng, ec: link.ec, patch, changes, fills,
       datesChanged: changes.some(([f]) => f === 'Start Date' || f === 'End Date') });
   }
   return plan;
 }
 
-/** New checklist: Done flags for steps the EC already answers (completion = checklist opening day). */
-export function autoFillNewTasks(rows, ec, createdOn) {
-  const fills = autoFillPatches(rows, ec, createdOn, createdOn);
+/** New checklist: steps the trackers already answer start as Done / NA (completion = tracker date, else opening day). */
+export function autoFillNewTasks(rows, ec, createdOn, opts = {}) {
+  const fills = autoFillPatches(rows, ec, createdOn, createdOn, opts);
   const by = Object.fromEntries(fills.map(f => [f.id, f.patch]));
   return rows.map(r => (by[s(r.TaskID)] ? { ...r, ...by[s(r.TaskID)] } : r));
 }

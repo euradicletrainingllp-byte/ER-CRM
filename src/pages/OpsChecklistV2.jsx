@@ -9,27 +9,32 @@ import KPICard from '../components/KPICard.jsx';
 import { clientIndustry } from '../services/directoryCache.js';
 import { usePermissions } from '../hooks/usePermissions.js';
 import { getAuditUser } from '../services/auditLogger.js';
-import { getAllEngagementsCached } from '../services/api.js';
+import { getAllEngagementsCached, peekList, onListChange, _rememberList as rememberList } from '../services/api.js';
+import { loadSources } from '../services/opsSources.js';
+import { SOURCE, SOURCE_ROUTE, servicesForStep, isVendorStep, stepLink, followPatch, hasSyncCols } from '../services/opsSyncRules.js';
 import { engMode } from '../services/opsV2Engine.js';
 import { fetchDepartments } from '../services/departmentsApi.js';
 import { opsList, opsCreate, opsUpdate, opsDelete, isOpsV2Ready, opsListOptional, duplicateKeys } from '../services/opsV2Api.js';
 import {
   STATUSES, CHECKLIST_STATUSES, WAITING_ON, normStep, buildTimeline, datePatches, summarise, engagementFromEC,
   generateTasks, nextOpenAfter, ownersForDept, nextNumberId, seqBetween, splitEmails, joinEmails, todayISO, toISO, addDays, daysBetween,
-  fmtTat, tatLabel, isValidTat, resolveOwners, stepColumns, stepPatch, STEP_SYNC_FIELDS, taskPatchFromStep, diffRow, listValues, stepFits, taskFromStep, isDone,
+  fmtTat, tatLabel, isValidTat, resolveOwners, stepColumns, stepPatch, STEP_SYNC_FIELDS, taskPatchFromStep, diffRow, listValues, stepFits, taskFromStep, isDone, resolveStep,
 } from '../services/opsV2Engine.js';
 import { notifyChecklistCreated, notifyStepDone, notifyItinerary } from '../services/opsV2Notify.js';
 import TravelDesk from '../components/ops/TravelDesk.jsx';
+import TripPopup from '../components/ops/TripPopup.jsx';
+import VendorPopup from '../components/ops/VendorPopup.jsx';
 import ExportButton from '../components/ExportButton.jsx';
-import { tripsForProgram, vendorRowsForTrip, vendorRowForStep, travelStepsToComplete } from '../services/opsV2Travel.js';
-import { getVendorServices, addVendorService, nextServiceId } from '../services/leadsVendorsApi.js';
+import { isTravelStep, isActiveTrip, tripsForProgram, tripsForNames, vendorRowsForTrip, vendorRowForStep, travelStepsToComplete } from '../services/opsV2Travel.js';
+import { getVendorServices, addVendorService, updateVendorService, deleteVendorService, vendorHasServiceStatus, nextServiceId } from '../services/leadsVendorsApi.js';
 import { updateECFinanceAmounts } from '../services/syncWithEC.js';
 import { programsFrom, setOpsPrograms } from '../services/opsV2Data.js';
 import OwnerChips, { DeptChips } from '../components/ops/OwnerChips.jsx';
 import StepLibrary from '../components/ops/StepLibrary.jsx';
 import OpsOverview from '../components/ops/OpsOverview.jsx';
-import { planEcSync, autoFillNewTasks } from '../services/opsEcSync.js';
-import { useLocation } from 'react-router-dom';
+import { planEcSync, autoFillNewTasks, engPatchFromEc } from '../services/opsEcSync.js';
+import { useLocation, Link } from 'react-router-dom';
+import { Link2, RefreshCw, Hand, Plane, Package } from 'lucide-react';
 import { getTasks, peekTasks, cacheTasks, addTask, nextTaskId, nextProjectId, tasksConfigured } from '../services/tasksApi.js';
 import { useTaskUser, groupProjects, norm } from '../components/tasksShared.jsx';
 import '../styles/opsV2.css';
@@ -156,6 +161,47 @@ function NewChecklistModal({ existing, onClose, onCreate, busy }) {
   );
 }
 
+/** Tag under a synced step: the tracker it follows (opens it) or "Set manually". */
+function SourceTag({ link, onTravel, onVendor }) {
+  if (link.kind === 'override') return <span className="ov2-src manual" title={`Not synced · ${link.override}`}><Hand size={10} /> Set manually</span>;
+  if (!link.source || link.kind !== 'locked') return null;
+  const waiting = link.res?.state === 'open';
+  const body = <><Link2 size={10} /> {waiting ? 'Waiting for ' : ''}{link.source}</>;
+  const p = { className: `ov2-src${waiting ? ' wait' : ''}`, title: `${link.source}${link.why ? `: ${link.why}` : ''} · click to open`, onClick: e => e.stopPropagation() };
+  const popup = link.source === SOURCE.travel ? onTravel : link.source === SOURCE.vendor ? onVendor : null;
+  return popup ? <button type="button" {...p} onClick={e => { e.stopPropagation(); popup(); }}>{body}</button>
+    : <Link to={SOURCE_ROUTE[link.source] || '/engagement'} {...p}>{body}</Link>;
+}
+
+/** Opens the vendor popup of a step; shows the vendor and status once a service exists. */
+function VendorButton({ list, onOpen }) {
+  const one = list[0];
+  return (
+    <button type="button" className={`ov2-trip-btn${one ? '' : ' add'}`} onClick={e => { e.stopPropagation(); onOpen(); }}>
+      <Package size={11} /> {!one ? 'Add vendor service' : list.length > 1 ? `${list.length} vendor services` : [s(one.vendorName) || one.serviceId, s(one.serviceStatus)].filter(Boolean).join(' · ')}</button>
+  );
+}
+
+/** Sync line in the step details: what the tracker says, set manually (reason required) or follow the tracker again. */
+function SyncControl({ link, hasCols, canEdit, onOverride, onFollow }) {
+  const [reason, setReason] = useState(null);
+  if (!link.source && link.kind !== 'override') return null;
+  return (
+    <div className="ov2-sync">
+      <div><b>{link.source || 'Tracker'}:</b> {link.why || 'not checked yet'}{link.kind === 'override' && <> · <b>set manually:</b> {link.override}</>}{link.kind === 'manual' && hasCols && ' · the entry made here is kept'}</div>
+      {canEdit && hasCols && (link.kind === 'locked'
+        ? reason === null
+          ? <button type="button" className="btn btn-outline btn-sm" onClick={() => setReason('')}>Set manually</button>
+          : <form onSubmit={e => { e.preventDefault(); if (reason.trim()) { onOverride(reason.trim()); setReason(null); } }}>
+              <input className="form-input" autoFocus placeholder="Reason (required)" value={reason} onChange={e => setReason(e.target.value)} />
+              <button className="btn btn-primary btn-sm" disabled={!reason.trim()}>Save</button>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setReason(null)}>Cancel</button>
+            </form>
+        : (link.kind === 'override' || (link.kind === 'manual' && link.res)) && <button type="button" className="btn btn-outline btn-sm" onClick={onFollow}>{link.kind === 'override' ? 'Resume sync' : `Follow ${link.source}`}</button>)}
+    </div>
+  );
+}
+
 export default function OpsChecklistV2({ onRefreshed }) {
   const { canCreate, canUpdate, canDelete, email: myEmail } = usePermissions();
   const canEdit = canUpdate('ops');
@@ -175,6 +221,18 @@ export default function OpsChecklistV2({ onRefreshed }) {
   const [scopeAll, setScopeAll] = useState(false);
   const [phaseOpen, setPhaseOpen] = useState({});
   const [ecIssues, setEcIssues] = useState({});       // EC Index → wrong / missing EC link (from the EC sync)      // `${EC Index}|${phase}` → open/closed (user toggled)       // My tasks overview: my steps / all programs
+  const [results, setResults] = useState({});         // TaskID → what its tracker says (opsSyncRules)
+  const [syncing, setSyncing] = useState('');         // '' | 'all' | EC Index
+  const [syncedAt, setSyncedAt] = useState({});       // EC Index → "01:18"
+  const [tripStep, setTripStep] = useState('');       // name of the step whose trip popup is open
+  const [vendorStep, setVendorStep] = useState('');   // TaskID of the step whose vendor popup is open
+  const [vendorRows, setVendorRows] = useState(() => peekList('vendors') || []);
+  useEffect(() => onListChange(name => { if (name === 'vendors') setVendorRows(peekList('vendors') || []); }), []);
+  const [loadSeq, setLoadSeq] = useState(0);          // +1 after every load → full tracker sync
+  const dataRef = useRef(null); dataRef.current = data;
+  const syncChain = useRef(Promise.resolve());        // one sync at a time
+  const editSeq = useRef(0);                          // +1 on every change made here
+  const saving = useRef(new Set());                   // step saves still on their way to Excel
   const [todoIds, setTodoIds] = useState(() => todoIdsFrom(peekTasks() || []));
   const taskUser = useTaskUser();
   const { search } = useLocation();
@@ -195,6 +253,7 @@ export default function OpsChecklistV2({ onRefreshed }) {
       setOpsPrograms(programsFrom(steps, engagements, tasks));   // Dashboard / Founder's Desk / 360 copy
       setData({ stepRows: steps, steps: steps.map(normStep).filter(x => x.id), engagements: engagements.filter(keyOf), tasks,
         departments: dm.departments, members: dm.members, listRows, travel });
+      setLoadSeq(n => n + 1);
       onRefreshed?.(new Date().toLocaleTimeString());
     } catch (e) { setError(e); } finally { setLoading(false); }
   }
@@ -245,11 +304,11 @@ export default function OpsChecklistV2({ onRefreshed }) {
   }, [tab, scopeAll, mine, timelines, data?.engagements, sums, today]);
 
   // ── Writes ──────────────────────────────────────────────────────────────────
-  const commitTasks = next => { tasksRef.current = next; setData(d => ({ ...d, tasks: next })); };
+  const commitTasks = next => { editSeq.current++; tasksRef.current = next; setData(d => ({ ...d, tasks: next })); };
 
   /** Recalculate dates for one program, keep them in state and save the changed ones. */
   async function syncDates(ecIndex, byId = stepsById, engOverride = null) {
-    const eng = engOverride || engByKey[ecIndex] || data.engagements.find(e => keyOf(e) === ecIndex);
+    const eng = engOverride || engByKey[ecIndex] || dataRef.current.engagements.find(e => keyOf(e) === ecIndex);
     const tl = buildTimeline(tasksRef.current.filter(t => s(t['EC Index']) === ecIndex), eng, byId, today);
     const patches = datePatches(tl);
     if (patches.length) {
@@ -265,8 +324,10 @@ export default function OpsChecklistV2({ onRefreshed }) {
     const id = s(row.TaskID); const before = tasksRef.current;
     const full = { ...patch, 'Updated On': today };
     commitTasks(before.map(t => (s(t.TaskID) === id ? { ...t, ...full } : t)));
+    const save = opsUpdate('tasks', id, full); saving.current.add(save);
+    save.catch(() => {}).finally(() => saving.current.delete(save));
     try {
-      await opsUpdate('tasks', id, full);
+      await save;
       const ecIndex = s(row['EC Index']);
       const tl = (('Status' in patch) || ('Applicable' in patch) || ('Completed On' in patch) || ('TAT (days)' in patch)) ? await syncDates(ecIndex) : null;
       if (doneNotify && tl) {
@@ -310,8 +371,18 @@ export default function OpsChecklistV2({ onRefreshed }) {
   }
   const todoEligible = t => t.applicable && !t.done && t.due && t.due <= addDays(today, 7);
 
+  const hasCols = useMemo(() => hasSyncCols(data?.tasks), [data?.tasks]);
+  const linkOf = row => stepLink(row, results[s(row.TaskID)], hasCols);
+  /** Done / NA of a step that follows a tracker changes only in that tracker (or after "Set manually"). */
+  const lockedDone = (row, link = linkOf(row)) => link.kind === 'locked' && (isDone(row) || s(row.Status) === 'NA' || s(row.Applicable) === 'NA');
+  const lockMsg = link => setMsg(`This step follows the ${link.source}${link.why ? ` (${link.why})` : ''}. Update it there, or open the step and choose “Set manually”.`);
+  const overrideStep = (row, reason) => patchTask(row, { 'Override Reason': reason, 'Filled From': '' });
+  const followStep = row => patchTask(row, !results[s(row.TaskID)] ? { 'Override Reason': '' } : followPatch(row, results[s(row.TaskID)], { today, createdOn: engByKey[s(row['EC Index'])]?.['Checklist Created On'] }));
+
   function setStatus(row, status) {
-    const patch = { Status: status };
+    const link = linkOf(row);
+    if (link.kind === 'locked' && (status === 'Done' || lockedDone(row, link))) { lockMsg(link); return undefined; }
+    const patch = { Status: status, ...(s(row['Filled From']) ? { 'Filled From': '' } : {}) };
     if (status === 'Done') patch['Completed On'] = toISO(row['Completed On']) || today;
     else if (s(row.Status) === 'Done') patch['Completed On'] = '';
     if (status === 'In Progress' && !toISO(row['Started On'])) patch['Started On'] = today;
@@ -319,8 +390,12 @@ export default function OpsChecklistV2({ onRefreshed }) {
     else if (s(row.Applicable) === 'NA') patch.Applicable = 'Yes';
     return patchTask(row, patch, { doneNotify: status === 'Done' && s(row.Status) !== 'Done' });
   }
-  const toggleNA = row => patchTask(row, s(row.Applicable) === 'NA' || s(row.Status) === 'NA'
-    ? { Applicable: 'Yes', Status: 'Not Started' } : { Applicable: 'NA', Status: 'NA', 'Completed On': '' });
+  function toggleNA(row) {
+    const link = linkOf(row);
+    if (lockedDone(row, link)) { lockMsg(link); return undefined; }
+    return patchTask(row, { ...(s(row.Applicable) === 'NA' || s(row.Status) === 'NA'
+      ? { Applicable: 'Yes', Status: 'Not Started' } : { Applicable: 'NA', Status: 'NA', 'Completed On': '' }), ...(s(row['Filled From']) ? { 'Filled From': '' } : {}) });
+  }
 
   async function addStep(after, nextT, f) {
     const eng = engByKey[s(after.row['EC Index'])];
@@ -359,7 +434,10 @@ export default function OpsChecklistV2({ onRefreshed }) {
     const eng = engagementFromEC(ec, { actorEmail: a.email, today });
     let ids;
     try { ids = await liveTaskIds(); } catch (e) { setMsg(`Checklist not created — OpsTaskTable could not be read: ${e.message || e}`); return; }
-    const rows = autoFillNewTasks(generateTasks({ steps: data.steps, eng, departments: data.departments, members: data.members, existingTaskIds: ids, actorEmail: a.email, today }), ec, today);
+    setBusy('Reading the trackers…');
+    const src = await loadSources({ fresh: false, trips: tripsRef.current });
+    Object.assign(eng, engPatchFromEc(eng, ec, { poSpoc: (src.posBy[keyOf(eng)] || []).map(p => s(p.spoc)).find(Boolean), dirSpoc: src.spocOf(eng.Company) }).patch);
+    const rows = autoFillNewTasks(generateTasks({ steps: data.steps, eng, departments: data.departments, members: data.members, existingTaskIds: ids, actorEmail: a.email, today }), ec, today, { src, stepsById, hasCols });
     try {
       setBusy('Saving program…');
       await opsCreate('engagements', eng);
@@ -382,17 +460,26 @@ export default function OpsChecklistV2({ onRefreshed }) {
   }
 
   /**
-   * Engagement Calendar → checklist sync (rules: services/opsEcSync.js).
-   * Program fields + checklist status, due dates after date changes, auto-filled steps.
-   * Wrong / missing EC links are listed, never synced. auto = silent run after the page loads.
+   * Trackers → checklist sync (rules: services/opsSyncRules.js, program fields: services/opsEcSync.js).
+   * keys: EC Indexes to check (null = all) · fresh: read every tracker from Excel (load / refresh) or use the copies in memory.
+   * A tracker that cannot be read changes nothing on its steps. Wrong / missing EC links are listed, never synced.
    */
-  async function syncFromEc({ auto = false } = {}) {
-    if (!canEdit || !data) return;
-    if (!auto) setBusy('Syncing from the Engagement Calendar…');
+  function runSync(opts) {
+    const p = syncChain.current.then(() => doSync(opts));
+    syncChain.current = p.catch(() => {});
+    return p;
+  }
+  async function doSync({ keys = null, fresh = true, quiet = false, directory = false } = {}) {
+    if (!canEdit || !dataRef.current) return;
+    if (!quiet) setSyncing(keys ? keys[0] : 'all');
     try {
-      const ecRows = await getAllEngagementsCached({ force: !auto });
-      const plan = planEcSync({ engagements: data.engagements, tasks: tasksRef.current, ecRows, dupTaskIds: duplicateKeys('tasks', tasksRef.current), today });
-      let progs = 0, fields = 0, filled = 0, failed = 0;
+      const src = await loadSources({ fresh, trips: tripsRef.current, directory });
+      if (src.failed.ec) throw new Error(`the Engagement Calendar could not be read (${src.failed.ec.slice(0, 120)})`);
+      const now = dataRef.current; const rows = tasksRef.current;
+      const byId = Object.fromEntries(now.steps.map(x => [x.id, x]));
+      const plan = planEcSync({ engagements: now.engagements, tasks: rows, ecRows: src.ecRows, dupTaskIds: duplicateKeys('tasks', rows), today,
+        src, stepsById: byId, hasCols: hasSyncCols(rows), keys });
+      let progs = 0, fields = 0, filled = 0, reopened = 0, failed = 0;
       for (const p of plan.programs) {
         const engNow = { ...p.eng, ...p.patch };
         if (Object.keys(p.patch).length) {
@@ -403,34 +490,69 @@ export default function OpsChecklistV2({ onRefreshed }) {
             progs++; fields += p.changes.length;
           } catch { failed++; }
         }
-        if (p.fills.length) {
-          const res = await pool(p.fills, f => opsUpdate('tasks', f.id, { ...f.patch, 'Updated On': today }));
-          const ok = Object.fromEntries(p.fills.filter((_, i) => !(res[i] instanceof Error)).map(f => [f.id, f.patch]));
-          filled += Object.keys(ok).length; failed += p.fills.length - Object.keys(ok).length;
+        // A step changed here while the trackers were being read keeps that change
+        const sig = x => ['Status', 'Applicable', 'Completed On', 'Filled From', 'Override Reason'].map(c => s(x?.[c])).join('|');
+        const was = Object.fromEntries(rows.map(x => [s(x.TaskID), sig(x)]));
+        const fills = p.fills.filter(f => sig(tasksRef.current.find(x => s(x.TaskID) === f.id)) === was[f.id]);
+        if (fills.length) {
+          const res = await pool(fills, f => opsUpdate('tasks', f.id, { ...f.patch, 'Updated On': today }));
+          const okFills = fills.filter((_, i) => !(res[i] instanceof Error));
+          const ok = Object.fromEntries(okFills.map(f => [f.id, f.patch]));
+          failed += fills.length - okFills.length;
+          filled += okFills.filter(f => f.patch.Status === 'Done').length;
+          reopened += okFills.filter(f => f.patch.Status === 'Not Started').length;
           commitTasks(tasksRef.current.map(x => (ok[s(x.TaskID)] ? { ...x, ...ok[s(x.TaskID)], 'Updated On': today } : x)));
         }
-        if (p.datesChanged || p.fills.length) await syncDates(p.k, stepsById, engNow);
+        if (p.datesChanged || fills.some(f => 'Status' in f.patch)) await syncDates(p.k, byId, engNow);
       }
+      const checked = new Set(plan.checked);
       const issues = Object.fromEntries([...plan.mismatches, ...plan.missing].map(x => [x.k, x]));
-      setEcIssues(issues);
+      setEcIssues(o => ({ ...Object.fromEntries(Object.entries(o).filter(([k]) => !checked.has(k))), ...issues }));
+      const ofChecked = new Set(rows.filter(x => checked.has(s(x['EC Index']))).map(x => s(x.TaskID)));
+      setResults(o => ({ ...Object.fromEntries(Object.entries(o).filter(([id]) => !ofChecked.has(id))), ...plan.results }));
+      if (fresh) {
+        const at = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
+        setSyncedAt(o => ({ ...o, ...Object.fromEntries(plan.checked.map(k => [k, at])) }));
+      }
       const bad = Object.values(issues);
       const parts = [];
       if (progs) parts.push(`${progs} program${progs > 1 ? 's' : ''} updated (${fields} field${fields > 1 ? 's' : ''})`);
       if (filled) parts.push(`${filled} step${filled > 1 ? 's' : ''} auto-completed`);
-      if (failed) parts.push(`${failed} save${failed > 1 ? 's' : ''} failed — press ⇅ again`);
-      if (bad.length) parts.push(`${bad.length} checklist${bad.length > 1 ? 's' : ''} linked to the wrong EC row: ${bad.slice(0, 4).map(x => `${x.k} (${x.eng.Company})${x.suggest ? ` → EC ${x.suggest}` : ''}`).join(', ')}${bad.length > 4 ? ', …' : ''} — not synced until the EC Index is corrected`);
-      if (parts.length) setMsg(`EC sync: ${parts.join(' · ')}.`);
-      else if (!auto) setMsg('EC sync: everything already matches the Engagement Calendar.');
-      if (progs || filled) setOpsPrograms(programsFrom(data.stepRows, data.engagements.map(e => { const p = plan.programs.find(x => x.k === keyOf(e)); return p ? { ...e, ...p.patch } : e; }), tasksRef.current));
-    } catch (e) { setMsg(`EC sync failed: ${e.message || e}`); }
-    finally { if (!auto) setBusy(''); }
+      if (reopened) parts.push(`${reopened} step${reopened > 1 ? 's' : ''} reopened because the tracker changed`);
+      if (failed) parts.push(`${failed} save${failed > 1 ? 's' : ''} failed — press Refresh again`);
+      const down = Object.keys(src.failed).map(k => ({ po: SOURCE.po, cdt: SOURCE.cdt, vendors: SOURCE.vendor, travel: SOURCE.travel })[k]).filter(Boolean);
+      if (down.length && !quiet) parts.push(`${down.join(', ')} could not be read — steps filled from there were left as they are`);
+      if (bad.length && !quiet) parts.push(`${bad.length} checklist${bad.length > 1 ? 's' : ''} linked to the wrong EC row: ${bad.slice(0, 4).map(x => `${x.k} (${x.eng.Company})${x.suggest ? ` → EC ${x.suggest}` : ''}`).join(', ')}${bad.length > 4 ? ', …' : ''} — not synced until the EC Index is corrected`);
+      if (parts.length) setMsg(`Tracker sync: ${parts.join(' · ')}.`);
+      if (progs || filled || reopened) {
+        const patched = now.engagements.map(e => { const p = plan.programs.find(x => x.k === keyOf(e)); return p ? { ...e, ...p.patch } : e; });
+        setOpsPrograms(programsFrom(now.stepRows, patched, tasksRef.current));
+      }
+    } catch (e) { if (!quiet) setMsg(`Tracker sync failed: ${e.message || e}`); }
+    finally { if (!quiet) setSyncing(''); }
   }
-  const ecSynced = useRef(false);
-  useEffect(() => {
-    if (!data || ecSynced.current || !canEdit) return;
-    ecSynced.current = true;
-    syncFromEc({ auto: true });
-  }, [data]);
+  /** ⟳ Refresh on one engagement: its checklist and every tracker straight from Excel. */
+  async function refreshProgram(k) {
+    setSyncing(k);
+    try {
+      await syncChain.current;
+      await Promise.allSettled([...saving.current]);
+      const seq = editSeq.current;
+      const [engagements, tasks, travel] = await Promise.all([opsList('engagements'), opsList('tasks'), opsListOptional('travel').catch(() => undefined)]);
+      if (seq === editSeq.current) {                       // nothing edited while reading
+        tasksRef.current = tasks;
+        if (travel !== undefined) tripsRef.current = travel || [];
+        const next = { ...dataRef.current, engagements: engagements.filter(keyOf), tasks, ...(travel !== undefined ? { travel } : {}) };
+        dataRef.current = next; setData(next);
+      }
+      setSyncing('');
+      await runSync({ keys: [k], fresh: true, directory: true });
+    } catch (e) { setMsg(`Not refreshed: ${e.message || e}`); } finally { setSyncing(''); }
+  }
+  // Every page load / ↺ → all checklists, trackers read fresh
+  useEffect(() => { if (loadSeq && canEdit) runSync({ fresh: true }); }, [loadSeq, canEdit]);
+  // Opening an engagement → that one, from the copies already loaded
+  useEffect(() => { if (sel && loadSeq && canEdit) runSync({ keys: [sel], fresh: false, quiet: true }); }, [sel]);
 
   async function setChecklistStatus(eng, v) {
     const k = keyOf(eng);
@@ -475,12 +597,51 @@ export default function OpsChecklistV2({ onRefreshed }) {
     console.warn('[Ops] Duplicate TaskIDs in OpsTaskTable — rename the later row of each to:'); console.table(fix.map(f => { const [from, to] = f.split(' → '); return { duplicate: from, renameTo: to }; }));
     setMsg(`Ops tasks: ${dup.length} TaskIDs are used on more than one row in OpsTaskTable (${dup.slice(0, 4).join(', ')}${dup.length > 4 ? ', …' : ''}). Edits to those steps may hit the wrong row — the rename list is in the browser console (F12).`);
   }
-  const commitTrips = next => { tripsRef.current = next; setData(d => ({ ...d, travel: next })); };
+  const commitTrips = next => { editSeq.current++; tripsRef.current = next; setData(d => ({ ...d, travel: next })); };
   const idsOf = v => s(v).split(/[;,]/).map(x => x.trim()).filter(Boolean);
   /** Next Vendor Service IDs from a fresh read, so two people never get the same ID. */
   async function vendorIdMaker() {
     const ids = (await getVendorServices()).map(r => r.serviceId);
     return () => { const id = nextServiceId(ids.map(serviceId => ({ serviceId }))); ids.push(id); return id; };
+  }
+
+  // ── Vendor popup on a step (components/ops/VendorPopup.jsx) ──
+  const openVendor = row => { setMsg(''); setVendorStep(s(row.TaskID)); getVendorServices().catch(() => setMsg('Vendor Services could not be read just now — showing the last loaded copy.')); };
+  /** Fresh read → write → shared list updated → the step follows the new Service Status. Resolves to false when not saved. */
+  async function vendorWrite(text, row, write) {
+    setBusy(text);
+    try {
+      rememberList('vendors', await write(await getVendorServices()));
+      runSync({ keys: [s(row['EC Index'])], fresh: false, quiet: true });
+      return true;
+    } catch (e) { setMsg(`Vendor service not saved: ${e.message || e}`); return false; } finally { setBusy(''); }
+  }
+  async function addStepVendor(row, v) {
+    let id = '';
+    const ok = await vendorWrite('Adding vendor service…', row, async rows => {
+      id = nextServiceId(rows);
+      const rec = { ...v, serviceId: id, sno: id };
+      await addVendorService(rec);
+      return [...rows, { ...rec, total: Number(rec.total) || '' }];
+    });
+    if (!ok) return '';
+    if (tasksRef.current.some(x => 'Vendor Service IDs' in x)) await patchTask(row, { 'Vendor Service IDs': [...idsOf(row['Vendor Service IDs']), id].join('; ') });
+    setMsg(`${id} added to Vendor Services.`);
+    return id;
+  }
+  const saveStepVendor = (row, id, patch) => vendorWrite('Saving vendor service…', row, async rows => {
+    const cur = rows.find(x => x.serviceId === id);
+    if (!cur) throw new Error(`${id} is no longer in Vendor Services`);
+    const next = { ...cur, ...patch };                    // latest Excel row + only the changed fields
+    await updateVendorService(next);
+    setMsg(`${id} saved${patch.serviceStatus ? ` · ${patch.serviceStatus}` : ''}.`);
+    return rows.map(x => (x.serviceId === id ? next : x));
+  });
+  async function removeStepVendor(row, id) {
+    const ok = await vendorWrite('Removing…', row, async rows => { await deleteVendorService(id); return rows.filter(x => x.serviceId !== id); });
+    if (ok && idsOf(row['Vendor Service IDs']).includes(id)) await patchTask(row, { 'Vendor Service IDs': idsOf(row['Vendor Service IDs']).filter(x => x !== id).join('; ') });
+    if (ok) setMsg(`${id} removed.`);
+    return ok;
   }
 
   async function raiseVendorRequest(t) {
@@ -504,30 +665,18 @@ export default function OpsChecklistV2({ onRefreshed }) {
     try { await opsUpdate('travel', id, full); return true; }
     catch (e) { commitTrips(before); setMsg(`Trip not saved: ${e.message || e}`); return false; }
   }
-  async function addTripsFromConsultants(k) {
-    const eng = engByKey[k];
-    let have;
-    try { have = await freshTrips(); } catch (e) { return setMsg(`Trips not added: ${e.message}`); }
-    const rows = tripsForProgram(eng, { existing: have, existingIds: have.map(t => t.TripID), actorEmail: actor().email, today });
-    if (!rows.length) return setMsg(engMode(eng) !== 'In-person' ? `${eng.Company} is virtual — no travel needed.` : 'Every consultant already has a trip (or the program has no consultants in the Engagement Calendar). Use “+ Blank trip”.');
+  /** "+ Add trip": one trip per traveller for a program. Resolves to the first new TripID, or '' when none was added. */
+  async function addTrips(k, names) {
     setBusy('Adding trips…');
-    const res = await pool(rows, r => opsCreate('travel', r));
-    const ok = rows.filter((_, i) => !(res[i] instanceof Error));
-    commitTrips([...tripsRef.current, ...ok]);
-    setBusy(''); setMsg(`${ok.length} trip(s) added for ${eng.Company}${ok.length < rows.length ? ` · ${rows.length - ok.length} failed` : ''}.`);
-  }
-  async function addBlankTrip(k) {
-    const eng = engByKey[k];
-    try { await freshTrips(); } catch (e) { return setMsg(`Trip not added: ${e.message}`); }
-    const row = {
-      TripID: nextNumberId('TR', tripsRef.current.map(t => t.TripID), 4), 'EC Index': k, 'EG.ID': s(eng['EG.ID']), Company: s(eng.Company), Program: s(eng.Topic),
-      'Program Start': toISO(eng['Start Date']), 'Program End': toISO(eng['End Date']) || toISO(eng['Start Date']), Location: s(eng.Location),
-      'To City': s(eng.Location), 'Traveller Role': 'Other', 'Travel Mode': 'Flight', 'Billable to Client': 'Billable to client', 'Booking Status': 'Requested',
-      'Created By': actor().email, 'Updated On': today,
-    };
-    setBusy('Adding trip…');
-    try { await opsCreate('travel', row); commitTrips([...tripsRef.current, row]); setMsg(`${row.TripID} added — open it to fill in the traveller.`); }
-    catch (e) { setMsg(`Trip not added: ${e.message || e}`); } finally { setBusy(''); }
+    try {
+      const have = await freshTrips();
+      const rows = tripsForNames(engByKey[k], names, { existingIds: have.map(t => t.TripID), actorEmail: actor().email, today });
+      const res = await pool(rows, r => opsCreate('travel', r));
+      const ok = rows.filter((_, i) => !(res[i] instanceof Error));
+      if (ok.length) commitTrips([...tripsRef.current, ...ok]);
+      setMsg(`${ok.length} trip(s) added for ${engByKey[k]?.Company}${ok.length < rows.length ? ` · ${rows.length - ok.length} failed` : ''}.`);
+      return s(ok[0]?.TripID);
+    } catch (e) { setMsg(`Trip not added: ${e.message || e}`); return ''; } finally { setBusy(''); }
   }
   async function deleteTrip(trip) {
     if (!window.confirm(`Delete trip ${trip.TripID} (${trip.Traveller || 'no traveller'})? This cannot be undone. Vendor rows already created stay in Vendor Services.`)) return false;
@@ -560,7 +709,10 @@ export default function OpsChecklistV2({ onRefreshed }) {
         if (!s(now['Traveller Email'])) setMsg(`${trip.TripID} shared · itinerary sent to ${n} Ops owner(s) — add the traveller's email on the trip to send it to them too.`);
       }
       const finish = travelStepsToComplete(tasksRef.current.filter(t => s(t['EC Index']) === k), tripsRef.current.filter(t => s(t['EC Index']) === k), stepsById);
-      for (const t of finish) await setStatus(t, 'Done');
+      for (const t of finish.filter(t => !s(t['Override Reason']))) {
+        await patchTask(t, { Status: 'Done', 'Completed On': today, ...(hasCols ? { 'Filled From': SOURCE.travel } : {}) }, { doneNotify: true });
+      }
+      runSync({ keys: [k], fresh: false, quiet: true });   // also reopens travel steps when a trip goes back to Requested
       if (finish.length) setMsg(`Travel updated · ${finish.map(t => `“${t.Step}”`).join(', ')} marked Done in the checklist.`);
     } finally { setBusy(''); }
   }
@@ -585,7 +737,7 @@ export default function OpsChecklistV2({ onRefreshed }) {
   async function pushStepToOpen(st, byId) {
     const open = openKeys();
     const patch = taskPatchFromStep(st, resolveOwners(st, data.departments, data.members));
-    const changes = tasksRef.current.filter(t => s(t.StepID) === st.id && open.has(s(t['EC Index'])) && !isDone(t))
+    const changes = tasksRef.current.filter(t => resolveStep(t, stepsById)?.id === st.id && open.has(s(t['EC Index'])) && !isDone(t))
       .map(t => ({ t, patch: diffRow(t, patch) })).filter(c => Object.keys(c.patch).length);
     if (!changes.length) return setMsg(`${st.id} saved · no open checklist steps to update.`);
     const map = Object.fromEntries(changes.map(c => [s(c.t.TaskID), c.patch]));
@@ -664,6 +816,8 @@ export default function OpsChecklistV2({ onRefreshed }) {
   const eng = engByKey[sel];
   const tl = timelines[sel] || [];
   const sum = sums[sel];
+  const vendorT = vendorStep ? tl.find(t => s(t.row.TaskID) === vendorStep) : null;
+  const progTrips = (data?.travel || []).filter(t => s(t['EC Index']) === sel && isActiveTrip(t));
   // Phase bands: late phases + the phase holding the next due step open by default
   const phaseStats = {};
   for (const t of tl) {
@@ -689,7 +843,7 @@ export default function OpsChecklistV2({ onRefreshed }) {
         </div>
         <div className="ov2-head-act">
           <button className="btn btn-outline btn-sm" onClick={load} disabled={loading}>{loading ? '⟳' : '↺'}</button>
-          {canEdit && <button className="btn btn-outline btn-sm" onClick={() => syncFromEc()} disabled={!!busy || loading} title="Copy program details, status and answered steps from the Engagement Calendar">⇅ Sync from EC</button>}
+          {canEdit && <button className="btn btn-outline btn-sm" onClick={() => runSync({ fresh: true })} disabled={!!busy || loading || !!syncing} title="Read every tracker again and update all checklists">{syncing === 'all' ? '⟳ Syncing…' : '⇅ Sync trackers'}</button>}
           {canCreate('ops') && <button className="btn btn-primary btn-sm" onClick={() => setShowNew(true)}>+ New checklist</button>}
         </div>
       </div>
@@ -709,7 +863,7 @@ export default function OpsChecklistV2({ onRefreshed }) {
 
       {tab === 'travel' ? (
         <TravelDesk trips={data.travel} engagements={data.engagements} canEdit={canEdit} canDelete={canDelete('ops')} busy={busy}
-          onSave={saveTrip} onStatus={setTripStatus} onAddFromConsultants={addTripsFromConsultants} onAddBlank={addBlankTrip}
+          onSave={saveTrip} onStatus={setTripStatus} onAdd={addTrips}
           onDelete={deleteTrip} onRaiseVendors={raiseTripVendors} onPushEC={pushTravelToEC}
           onCheck={async () => { const rows = await opsListOptional('travel', { force: true }).catch(e => { setMsg(`Travel Desk not loaded: ${e.message || e}`); return tripsRef.current; }); tripsRef.current = rows || []; setData(d => ({ ...d, travel: rows })); setMsg(rows ? `TravelTable found · ${rows.length} trip(s).` : 'TravelTable still not found in Operations Checklist.xlsx.'); travelNotice(rows); }} />
       ) : tab === 'library' ? (
@@ -720,7 +874,7 @@ export default function OpsChecklistV2({ onRefreshed }) {
       ) : tab === 'my' ? (
         <OpsOverview timelines={timelines} engByKey={engByKey} phases={lists.phases} myEmail={myEmail} today={today}
           scopeAll={scopeAll} setScopeAll={setScopeAll} canEdit={canEdit} onStatus={setStatus}
-          onOpen={k => { setSel(k); setTab('programs'); setStatusF('All'); }} todoIds={todoIds} onTodo={addToTodo} busy={busy} ecIssues={ecIssues} />
+          onOpen={k => { setSel(k); setTab('programs'); setStatusF('All'); }} todoIds={todoIds} onTodo={addToTodo} busy={busy} ecIssues={ecIssues} linkOf={linkOf} />
       ) : (
         <div className="ov2-grid">
           <div className="card ov2-card ov2-list">
@@ -754,6 +908,7 @@ export default function OpsChecklistV2({ onRefreshed }) {
                 <div>
                   <div className="card-title">{eng.Company} <span className="ov2-muted">· {s(eng['EG.ID'])}</span></div>
                   <div className="ov2-muted">{s(eng.Topic)} · {fmtD(toISO(eng['Start Date']))}{toISO(eng['End Date']) && toISO(eng['End Date']) !== toISO(eng['Start Date']) ? ` – ${fmtD(toISO(eng['End Date']))}` : ''} · {s(eng.Mode) || s(eng.Location)} · {s(eng.Offering) || '—'}</div>
+                  {(s(eng['Client SPOC']) || Number(eng['No of Participants']) > 0) && <div className="ov2-muted">{[s(eng['Client SPOC']) && `Client SPOC: ${s(eng['Client SPOC'])}`, Number(eng['No of Participants']) > 0 && `${eng['No of Participants']} participants`].filter(Boolean).join(' · ')}</div>}
                 </div>
                 <div className="ov2-detail-act">
                   <span className={`ov2-pill ${progPill(sum).cls}`} title={sum?.tatMissed ? `${sum.overdue} step(s) past TAT` : ''}>{sum?.tatMissed ? `TAT missed · ${sum.overdue} late · ${sum.maxLate}d` : progPill(sum).text}</span>
@@ -762,6 +917,9 @@ export default function OpsChecklistV2({ onRefreshed }) {
                     EC link wrong{ecIssues[sel].suggest ? ` → EC ${ecIssues[sel].suggest}` : ''}</span>}
                   {canEdit ? <select className="form-input ov2-mini" value={s(eng['Checklist Status']) || 'Not Started'} onChange={e => setChecklistStatus(eng, e.target.value)}>{CHECKLIST_STATUSES.map(x => <option key={x}>{x}</option>)}</select>
                     : <span className="badge badge-gray">{s(eng['Checklist Status'])}</span>}
+                  <button className="btn btn-outline btn-sm ov2-refresh" disabled={!!syncing || loading} onClick={() => refreshProgram(sel)}
+                    title={`Read this checklist and every tracker again${syncedAt[sel] ? ` · last synced ${syncedAt[sel]}` : ''}`}>
+                    <RefreshCw size={12} className={syncing ? 'spin' : ''} /> {syncing ? 'Syncing…' : 'Refresh'}{!syncing && syncedAt[sel] ? <small>Synced {syncedAt[sel]}</small> : null}</button>
                   <ExportButton page="ops" filename={exportName(eng)} sheetName="Checklist" rows={() => tl} columns={exportCols(eng)} disabled={!tl.length} />
                   {tl.some(t => todoEligible(t) && !todoIds.has(s(t.row.TaskID))) && (
                     <button className="btn btn-outline btn-sm" disabled={busy === 'todo'} title="Add open steps due within 7 days (and late ones) to To-Do"
@@ -776,7 +934,7 @@ export default function OpsChecklistV2({ onRefreshed }) {
                     {!tl.length && <tr><td colSpan={7} className="ov2-empty">No steps for this program.</td></tr>}
                     {tl.map((t, i) => {
                       const r = t.row; const id = s(r.TaskID); const newPhase = i === 0 || s(tl[i - 1].row.Phase) !== s(r.Phase);
-                      const nextT = tl[i + 1];
+                      const nextT = tl[i + 1]; const link = linkOf(r); const ro = lockedDone(r, link);
                       const ph = s(r.Phase) || '—'; const pk = `${sel}|${ph}`; const ps = phaseStats[ph] || {};
                       const isOpen = pk in phaseOpen ? phaseOpen[pk] : ps.defaultOpen;
                       return (
@@ -787,21 +945,26 @@ export default function OpsChecklistV2({ onRefreshed }) {
                           {isOpen && <>
                           <tr className={`ov2-row${t.applicable ? '' : ' na'}${t.overdue ? ' late' : ''}${expanded === id ? ' open' : ''}`}>
                             <td><label className="ov2-switch" title={t.applicable ? 'Mark NA (removes its TAT)' : 'Make applicable'}>
-                              <input type="checkbox" checked={t.applicable} disabled={!canEdit} onChange={() => toggleNA(r)} /><span /></label></td>
+                              <input type="checkbox" checked={t.applicable} disabled={!canEdit || ro} onChange={() => toggleNA(r)} /><span /></label></td>
                             <td className="ov2-muted">{s(r.Seq)}</td>
                             <td className="ov2-step" onClick={() => setExpanded(expanded === id ? '' : id)}>
                               {r.Step}{s(r['Custom Step']) === 'Yes' && <span className="ov2-tag">custom</span>}
                               <div className="ov2-muted">{s(r['Owner Dept'])}{s(r['Waiting On']) && ` · waiting on ${s(r['Waiting On'])}`}</div>
+                              <SourceTag link={link} onTravel={() => setTripStep(s(r.Step))} onVendor={() => openVendor(r)} />
+                              {t.applicable && isVendorStep(t.step) && (canCreate('vendors') || servicesForStep(r, vendorRows).length > 0) && <VendorButton list={servicesForStep(r, vendorRows)} onOpen={() => openVendor(r)} />}
+                              {t.applicable && data.travel && isTravelStep(r, t.step) && (canEdit || progTrips.length > 0) && (
+                                <button type="button" className={`ov2-trip-btn${progTrips.length ? '' : ' add'}`} onClick={e => { e.stopPropagation(); setMsg(''); setTripStep(s(r.Step)); }}>
+                                  <Plane size={11} /> {!progTrips.length ? 'Add trip' : progTrips.length === 1 ? `${s(progTrips[0].Traveller) || 'Trip'} · ${s(progTrips[0]['Booking Status']) || 'Requested'}` : `${progTrips.length} trips`}</button>)}
                             </td>
                             <td className="ov2-own">{ownerList(r).length ? <span className="ov2-inits">{ownerList(r).map(n => <i key={n} title={n}>{initialsOf(n)}</i>)}</span> : <span className="ov2-muted">—</span>}</td>
                             <td title={`TAT ${t.tat} · ${tatLabel(t.tat, t.anchor)} · planned start ${fmtD(t.plannedStart)}`}><DueCell t={t} today={today} /></td>
-                            <td className="ov2-st-cell">{canEdit && t.applicable
-                              ? <select className={`form-input ov2-status ${STATUS_CLS[s(r.Status)] || ''}`} value={s(r.Status) || 'Not Started'} onChange={e => setStatus(r, e.target.value)}>{STATUSES.filter(x => x !== 'NA').map(x => <option key={x}>{x}</option>)}</select>
+                            <td className="ov2-st-cell">{canEdit && t.applicable && !ro
+                              ? <select className={`form-input ov2-status ${STATUS_CLS[s(r.Status)] || ''}`} value={s(r.Status) || 'Not Started'} onChange={e => setStatus(r, e.target.value)}>{STATUSES.filter(x => x !== 'NA' && !(x === 'Done' && link.kind === 'locked')).map(x => <option key={x}>{x}</option>)}</select>
                               : <span className={`badge badge-${STATUS_CLS[s(r.Status)] || 'gray'}`}>{s(r.Status) || '—'}</span>}
                               {todoIds.has(id) ? <span className="ov2-todo-ic in" title="In To-Do">✓</span>
                                 : todoEligible(t) && <button className="ov2-todo-ic" disabled={busy === 'todo'} onClick={() => addToTodo([t])} title="Add to To-Do (Projects)">＋</button>}</td>
                             <td>{!t.done ? null
-                              : canEdit ? (
+                              : canEdit && !ro ? (
                                 <div className="ov2-doneon">
                                   <input key={t.completed} className="form-input ov2-cell" type="date" max={today} defaultValue={t.completed} title="Date this step was done"
                                     onChange={e => { const v = e.target.value; if (v && v !== t.completed && v <= today) patchTask(r, { 'Completed On': v }); }} />
@@ -815,11 +978,12 @@ export default function OpsChecklistV2({ onRefreshed }) {
                                 <div>
                                   {t.step?.what && <p><b>What to do:</b> {t.step.what}</p>}
                                   {t.step?.doneWhen && <p><b>Done when:</b> {t.step.doneWhen}</p>}
+                                  <SyncControl key={id} link={link} hasCols={hasCols} canEdit={canEdit} onOverride={v => overrideStep(r, v)} onFollow={() => followStep(r)} />
                                   {t.step?.vendorCategory && (
                                     <div className="ov2-vendor-links">
                                       <span className="badge badge-mauve">Vendor: {t.step.vendorCategory}</span>
                                       {s(r['Vendor Service IDs']) && <span className="ov2-muted">Vendor rows: {s(r['Vendor Service IDs'])}</span>}
-                                      {canEdit && canCreate('vendors') && <button type="button" className="btn btn-outline btn-sm" disabled={!!busy} onClick={() => raiseVendorRequest(t)}>Raise vendor request</button>}
+                                      {canEdit && canCreate('vendors') && !isVendorStep(t.step) && <button type="button" className="btn btn-outline btn-sm" disabled={!!busy} onClick={() => raiseVendorRequest(t)}>Raise vendor request</button>}
                                       <a className="ov2-link sm" href="/vendors">Open Vendor Services</a>
                                     </div>
                                   )}
@@ -829,7 +993,7 @@ export default function OpsChecklistV2({ onRefreshed }) {
                                 <div className="ov2-fields">
                                   <label>Waiting on<select className="form-input" disabled={!canEdit} value={s(r['Waiting On'])} onChange={e => patchTask(r, { 'Waiting On': e.target.value })}><option value="">—</option>{lists.waitingOn.map(x => <option key={x}>{x}</option>)}</select></label>
                                   <label title='"2" = 2 days before, "+2" = 2 days after'>TAT ({tatLabel(t.tat, t.anchor)})<input className="form-input" disabled={!canEdit} defaultValue={t.tat} onBlur={e => { const v = e.target.value; if (!isValidTat(v)) { e.target.value = t.tat; setMsg('TAT must be a whole number like 2 or +2.'); return; } if (fmtTat(v) !== t.tat) patchTask(r, { 'TAT (days)': fmtTat(v) }); }} /></label>
-                                  {t.done && <label>Completed on<input className="form-input" type="date" disabled={!canEdit} defaultValue={t.completed} onBlur={e => e.target.value && e.target.value !== t.completed && patchTask(r, { 'Completed On': e.target.value })} /></label>}
+                                  {t.done && <label>Completed on<input className="form-input" type="date" disabled={!canEdit || ro} defaultValue={t.completed} onBlur={e => e.target.value && e.target.value !== t.completed && patchTask(r, { 'Completed On': e.target.value })} /></label>}
                                   {s(r.Status) === 'Blocked' && <label>Blocked reason<input className="form-input" disabled={!canEdit} defaultValue={s(r['Blocked Reason'])} onBlur={e => e.target.value !== s(r['Blocked Reason']) && patchTask(r, { 'Blocked Reason': e.target.value })} /></label>}
                                   <label>Evidence link<input className="form-input" disabled={!canEdit} defaultValue={s(r['Evidence Link'])} placeholder="https://…" onBlur={e => e.target.value !== s(r['Evidence Link']) && patchTask(r, { 'Evidence Link': e.target.value })} /></label>
                                   <label className="wide">Comments<textarea className="form-input" rows={2} disabled={!canEdit} defaultValue={s(r.Comments)} onBlur={e => e.target.value !== s(r.Comments) && patchTask(r, { Comments: e.target.value })} /></label>
@@ -853,6 +1017,12 @@ export default function OpsChecklistV2({ onRefreshed }) {
         </div>
       )}
 
+      {tripStep && eng && data.travel && <TripPopup key={sel} eng={eng} step={tripStep} trips={data.travel} canEdit={canEdit} busy={busy} msg={msg}
+        onAdd={addTrips} onSave={saveTrip} onStatus={setTripStatus} onClose={() => setTripStep('')} />}
+      {vendorT && eng && <VendorPopup key={vendorStep} eng={eng} step={s(vendorT.row.Step)} sub={vendorT.due ? `due ${fmtD(vendorT.due)}` : ''}
+        services={servicesForStep(vendorT.row, vendorRows)} draft={{ ...vendorRowForStep(vendorT.step, vendorT.row, eng, { actorEmail: actor().email, due: vendorT.due }) }}
+        canCreate={canCreate('vendors')} canEdit={canUpdate('vendors')} canDelete={canDelete('vendors')} hasStatus={vendorHasServiceStatus()} busy={busy} msg={msg}
+        onAdd={v => addStepVendor(vendorT.row, v)} onSave={(id, p) => saveStepVendor(vendorT.row, id, p)} onRemove={id => removeStepVendor(vendorT.row, id)} onClose={() => setVendorStep('')} />}
       {showNew && <NewChecklistModal existing={new Set(Object.keys(engByKey))} busy={busy} onClose={() => !busy && setShowNew(false)} onCreate={createChecklist} />}
     </div>
   );

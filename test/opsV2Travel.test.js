@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { tripsForProgram, vendorRowsForTrip, vendorRowForStep, travelStepsToComplete, billableTravelTotal, monthGrid, tripsOnDay, nightsOf } from '../src/services/opsV2Travel';
+import { tripsForProgram, tripsForNames, consultantsWithoutTrip, vendorRowsForTrip, vendorRowForStep, travelStepsToComplete, billableTravelTotal, monthGrid, tripsOnDay, nightsOf } from '../src/services/opsV2Travel';
 import { normStep } from '../src/services/opsV2Engine';
 
 const eng = { 'EC Index': '42', 'EG.ID': 'EG.ID 9', Company: 'Acme', Topic: 'Storytelling', Location: 'Hyderabad', 'No of Participants': 25,
@@ -44,4 +44,10 @@ it('calendar helpers', () => {
   expect(g.flat()).toContain('2026-12-31');
   const t = { 'Onward Date': '2026-12-09', 'Return Date': '2026-12-12' };
   expect([tripsOnDay([t], '2026-12-09').length, tripsOnDay([t], '2026-12-13').length]).toEqual([1, 0]);
+});
+
+it('adds a trip for anyone named, also on a virtual program, without offering a consultant twice', () => {
+  const [a, b] = tripsForNames({ ...eng, Location: 'VILT' }, ['Kiran', 'Revanth'], { existingIds: ['TR-0002'] });
+  expect([a.TripID, a['Traveller Role'], b.TripID, b.Traveller, b['Traveller Role']]).toEqual(['TR-0003', 'Consultant', 'TR-0004', 'Revanth', 'Other']);
+  expect(consultantsWithoutTrip(eng, [a])).toEqual(['Shahnawaz']);
 });

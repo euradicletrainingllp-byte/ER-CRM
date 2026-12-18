@@ -7,7 +7,7 @@
  *    all trips Shared → "itinerary shared" step Done.
  *  - A step with a Vendor Category gets "Raise vendor request" → one Vendor Service row (Source = Ops Checklist).
  */
-import { toISO, addDays, daysBetween, todayISO, engMode, nextNumberId, isApplicable, isDone } from './opsV2Engine.js';
+import { toISO, addDays, daysBetween, todayISO, engMode, nextNumberId, isApplicable, isDone, resolveStep } from './opsV2Engine.js';
 
 export const TRIP_STATUSES = ['Requested', 'Booked', 'Shared', 'Completed', 'Cancelled'];
 export const TRAVEL_MODES = ['Flight', 'Train', 'Bus', 'Cab', 'Self-drive', 'None'];
@@ -28,28 +28,37 @@ export const isActiveTrip = t => s(t['Booking Status']) !== 'Cancelled';
 export const nightsOf = t => { const a = toISO(t['Check-in']), b = toISO(t['Check-out']); return a && b && b > a ? daysBetween(a, b) : 0; };
 export const tripLabel = t => `${s(t.Traveller) || '—'} · ${[s(t['From City']), s(t['To City'])].filter(Boolean).join(' → ') || s(t.Location) || '—'}`;
 
-/** New trips for the consultants of an in-person program who have no trip yet. */
-export function tripsForProgram(eng, { existing = [], existingIds = [], actorEmail = '', today = todayISO() } = {}) {
-  if (engMode(eng) !== 'In-person') return [];
-  const key = s(eng['EC Index']);
+/** Consultants named on the program (EC Consultant 1–3), each once. */
+export const consultantsOf = eng => ['Consultant 1', 'Consultant 2', 'Consultant 3'].map(c => s(eng?.[c])).filter((n, i, a) => n && a.indexOf(n) === i);
+/** Those who have no trip for this program yet (cancelled trips count as a trip). */
+export function consultantsWithoutTrip(eng, existing = []) {
+  const key = s(eng?.['EC Index']);
   const have = new Set(existing.filter(t => s(t['EC Index']) === key).map(t => s(t.Traveller).toLowerCase()));
+  return consultantsOf(eng).filter(n => !have.has(n.toLowerCase()));
+}
+
+/** One trip row per name, dates from the program: onward start − 1, return end + 1, hotel until the end date. */
+export function tripsForNames(eng, names, { existingIds = [], actorEmail = '', today = todayISO() } = {}) {
   const start = toISO(eng['Start Date']), end = toISO(eng['End Date']) || start;
-  const ids = [...existingIds];
-  return ['Consultant 1', 'Consultant 2', 'Consultant 3'].map(c => s(eng[c])).filter(Boolean)
-    .filter((n, i, a) => a.indexOf(n) === i && !have.has(n.toLowerCase()))
-    .map(name => {
-      const TripID = nextNumberId('TR', ids, 4); ids.push(TripID);
-      return {
-        TripID, 'EC Index': key, 'EG.ID': s(eng['EG.ID']), Company: s(eng.Company), Program: s(eng.Topic),
-        'Program Start': start, 'Program End': end, Location: s(eng.Location),
-        Traveller: name, 'Traveller Email': '', 'Traveller Role': name === s(eng['Consultant 1']) ? 'Consultant' : 'Co-facilitator',
-        'From City': '', 'To City': s(eng.Location), 'Travel Mode': 'Flight',
-        'Onward Date': start ? addDays(start, -1) : '', 'Return Date': end ? addDays(end, 1) : '',
-        'Check-in': start ? addDays(start, -1) : '', 'Check-out': end || '',
-        'Billable to Client': 'Billable to client', 'Booking Status': 'Requested',
-        'Vendor Service IDs': '', Notes: '', 'Created By': s(actorEmail).toLowerCase(), 'Updated On': today,
-      };
-    });
+  const team = consultantsOf(eng); const ids = [...existingIds];
+  return names.map(name => {
+    const TripID = nextNumberId('TR', ids, 4); ids.push(TripID);
+    return {
+      TripID, 'EC Index': s(eng['EC Index']), 'EG.ID': s(eng['EG.ID']), Company: s(eng.Company), Program: s(eng.Topic),
+      'Program Start': start, 'Program End': end, Location: s(eng.Location),
+      Traveller: name, 'Traveller Email': '', 'Traveller Role': name === team[0] ? 'Consultant' : team.includes(name) ? 'Co-facilitator' : 'Other',
+      'From City': '', 'To City': s(eng.Location), 'Travel Mode': 'Flight',
+      'Onward Date': start ? addDays(start, -1) : '', 'Return Date': end ? addDays(end, 1) : '',
+      'Check-in': start ? addDays(start, -1) : '', 'Check-out': end || '',
+      'Billable to Client': 'Billable to client', 'Booking Status': 'Requested',
+      'Vendor Service IDs': '', Notes: '', 'Created By': s(actorEmail).toLowerCase(), 'Updated On': today,
+    };
+  });
+}
+
+/** New trips for the consultants of an in-person program who have no trip yet (when a checklist opens). */
+export function tripsForProgram(eng, { existing = [], ...opts } = {}) {
+  return engMode(eng) === 'In-person' ? tripsForNames(eng, consultantsWithoutTrip(eng, existing), opts) : [];
 }
 
 const unitFor = cat => ({ Travel: 'Per trip', Stay: 'Per night', 'Local transport': 'Lump sum', 'Printing & material': 'Per piece', Catering: 'Per person', Venue: 'Per day' }[cat] || 'Lump sum');
@@ -73,7 +82,7 @@ export function vendorRowsForTrip(trip, { nextId, actorEmail = '' } = {}) {
       serviceDate: date || toISO(trip['Program Start']), quantity: qty, unit: unitFor(category), rate: Math.round(amount / qty), amount, gst: 0,
       requestedBy: s(trip['Booked By']) || s(actorEmail), billable, clientBilling: billingFor(billable),
       paymentStatus: 'Invoice awaited', comments: s(trip.Notes), createdBy: s(actorEmail),
-      source: 'Travel Desk', tripId: s(trip.TripID), opsTaskId: '',
+      serviceStatus: 'Confirmed', source: 'Travel Desk', tripId: s(trip.TripID), opsTaskId: '',
     };
   });
 }
@@ -91,12 +100,15 @@ export function vendorRowForStep(step, task, eng, { serviceId, actorEmail = '', 
     serviceDate: due || toISO(task['Due Date']) || toISO(eng?.['Start Date']), quantity: qty, unit: unitFor(category), rate: '', amount: '', gst: '',
     requestedBy: s(task['Owner Names']) || s(actorEmail), billable, clientBilling: billingFor(billable),
     paymentStatus: 'Invoice awaited', comments: '', createdBy: s(actorEmail),
-    source: 'Ops Checklist', opsTaskId: s(task.TaskID), tripId: '',
+    serviceStatus: 'Requested', source: 'Ops Checklist', opsTaskId: s(task.TaskID), tripId: '',
   };
 }
 
 const TRAVEL_BOOKED_STEP = /travel booked|stay .*arranged|stay & food/i;
 const ITINERARY_STEP = /itinerary/i;
+/** Steps done through trips: travel, stay, itinerary — they carry the trip popup in the checklist. */
+export const isTravelStep = (row, step) => s(row?.['Custom Step']) !== 'Yes'
+  && (['Travel', 'Stay'].includes(s(step?.vendorCategory)) || TRAVEL_BOOKED_STEP.test(s(row?.Step)) || ITINERARY_STEP.test(s(row?.Step)));
 /**
  * Ops tasks of one program to mark Done because of its trips:
  * every active trip Booked/Shared/Completed → travel + stay steps; every active trip Shared/Completed → itinerary step.
@@ -107,7 +119,7 @@ export function travelStepsToComplete(tasks = [], trips = [], stepsById = {}) {
   const booked = active.every(t => BOOKED.includes(s(t['Booking Status'])));
   const shared = active.every(t => SHARED.includes(s(t['Booking Status'])));
   return tasks.filter(t => isApplicable(t) && !isDone(t)).filter(t => {
-    const cat = s(stepsById[s(t.StepID)]?.vendorCategory);
+    const cat = s(resolveStep(t, stepsById)?.vendorCategory);
     const isTravel = ['Travel', 'Stay'].includes(cat) || TRAVEL_BOOKED_STEP.test(s(t.Step));
     return (booked && isTravel) || (shared && ITINERARY_STEP.test(s(t.Step)));
   });

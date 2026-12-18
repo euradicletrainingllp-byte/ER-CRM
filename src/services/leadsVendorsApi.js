@@ -106,13 +106,18 @@ export const VENDOR_COLS = {
 export const VENDOR_LINK_COLS = { source: 'Source', opsTaskId: 'Ops Task ID', tripId: 'Trip ID' };
 let _vendorHasLinkCols = false;
 export const vendorHasLinkCols = () => _vendorHasLinkCols;
-const vendorCols = () => (_vendorHasLinkCols ? { ...VENDOR_COLS, ...VENDOR_LINK_COLS } : VENDOR_COLS);
+// Service Status (2026-12-19): Requested → Confirmed → Delivered; completes the printing / delivery / books steps of the
+// Ops Checklist. Same rule: sent only once a read shows the column.
+let _vendorHasStatus = false;
+export const vendorHasServiceStatus = () => _vendorHasStatus;
+const vendorCols = () => ({ ...VENDOR_COLS, ...(_vendorHasLinkCols ? VENDOR_LINK_COLS : {}), ...(_vendorHasStatus ? { serviceStatus: 'Service Status' } : {}) });
 const VENDOR_DATES = new Set(['serviceDate', 'clientInvoiceDate', 'vendorInvoiceDate', 'paidDate']);
 const VENDOR_NUMS = new Set(['quantity', 'rate', 'amount', 'gst', 'total', 'paidAmount']);
 
 async function fetchVendorServices() {
   const data = await callFlow('VENDOR_CRUD', { action: 'get' });
   const rows = rowsOf(data);
+  if (rows.length) _vendorHasStatus = rows.some(raw => 'Service Status' in raw || 'Service_Status' in raw);
   if (rows.length) _vendorHasLinkCols = rows.some(raw => 'Source' in raw || 'Trip_ID' in raw || 'Trip ID' in raw);
   return rows.map(raw => {
     const r = readRow(raw, vendorCols(), VENDOR_DATES, VENDOR_NUMS);
