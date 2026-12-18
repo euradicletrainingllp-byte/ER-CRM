@@ -604,3 +604,17 @@
 - Later FYs = previous forecast × (1 + average yearly growth over the last 3 FYs), never below sessions already dated.
 - Step chart with FY target, Sales by FY chart, factor table, warning for sessions not linked to an open PO. Win rate / years: WIN_RATE, YEARS_AHEAD in services/salesForecast.js.
 - Files: services/salesForecast.js, components/SalesForecast.jsx, test/salesForecast.test.js (new); SalesLiveDashboard.jsx. No manual setup.
+
+## 2026-12-18 — Client Directory: Control Tower + Account 360 tabs (current UI kept)
+- New page tabs: Control Tower (5 tiles, 6 work areas, interaction log, daily focus; every count opens its records) and Interactions (all accounts). Clients, Contacts, Actions, Programs, Not in directory unchanged.
+- New client tab "Account 360" beside Overview. Last used of each pair opens first (per browser).
+- Rules: services/controlTower.js (RULES). PO awaited = this FY's priced sessions, not linked to a PO, Contract Status Pending / blank. Won without dates = no session with the same Proposal Link or topic.
+- Log interaction can be opened without a client (client picked in the form).
+- Files: services/controlTower.js, components/ControlTower.jsx, styles/controlTower.css (new); ClientDirectory.jsx, Client360.jsx, clientsApi.js, clientOptions.js.
+- Manual: ClientTable + Empanelment Status, Empanelment Valid Until, Client Engagement Level, Relationship Risk Reason, Preferred Consultant, Open Issue, Invoice Issue, Invoice Issue Owner. InteractionTable + Topic, Linked To. No flow change. Fields stay hidden until the columns exist.
+
+## 2026-12-18 — BD Tracker: additional POCs saved to the Client Directory
+- On saving a BD entry, every named additional POC not yet in the client's contacts is added (tick-box under the list, on by default). Only the main POC was saved before.
+- Clean-up tab → "BD Client POCs not in the client's contacts" now lists additional POCs too (for older proposals).
+- quickAddContact: next Contact ID also counts contacts just added in this browser, so IDs do not repeat when Excel lags.
+- Files: SolutionTracker.jsx, DirectoryCleanup.jsx, directoryCache.js, utils/pocs.js (new). No manual setup.

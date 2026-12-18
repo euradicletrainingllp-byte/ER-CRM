@@ -106,6 +106,9 @@ describe('quick-add', () => {
     const b = await M.quickAddContact({ client: 'Ford', fullName: 'Asha R', email: 'asha@ford.com' }, 'x');
     expect(b.created).toBe(false);
     expect(calls).toHaveLength(1);
+    // Excel not caught up yet: the read misses CT-0003, the next contact still gets a new ID
+    const c = await M.quickAddContact({ client: 'Ford', fullName: 'Second Person' }, 'x');
+    expect(c.contact.contactId).toBe('CT-0004');
     await expect(M.quickAddContact({ client: 'Unknown Co', fullName: 'A' }, 'x')).rejects.toThrow(/Client Directory/);
   });
 });

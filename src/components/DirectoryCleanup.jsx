@@ -24,6 +24,7 @@ import { opsUpdate, isOpsV2Ready } from '../services/opsV2Api.js';
 import { runForIndex } from '../services/syncWithEC.js';
 import { getLeads, getVendorServices } from '../services/leadsVendorsApi.js';
 import { getPOs, poConfigured } from '../services/poApi.js';
+import { parsePocs } from '../utils/pocs.js';
 import FLOW_URLS from '../config/powerAutomate.js';
 import {
   useDirectory, QuickAddContactModal,
@@ -157,7 +158,8 @@ export default function DirectoryCleanup() {
   const pocs = useMemo(() => {
     if (!data || !d.ready.clients) return [];
     const map = new Map();
-    for (const r of data.rows.bd || []) {
+    const all = (data.rows.bd || []).flatMap(r => [r, ...parsePocs(r.additionalPocs).map(p => ({ clientName: r.clientName, proposalId: r.proposalId, clientPoc: p.name, clientPocEmail: p.email, contactNumber: p.phone, clientPocDesignation: p.designation }))]);
+    for (const r of all) {
       const poc = txt(r.clientPoc); if (!poc) continue;
       const c = findClient(r.clientName, d);
       if (c && findContact(c, { name: poc, email: r.clientPocEmail }, d)) continue;

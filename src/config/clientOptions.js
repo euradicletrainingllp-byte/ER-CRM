@@ -38,6 +38,9 @@ export const PROGRAM_STATUS = ['Pipeline', 'Proposal shared', 'In negotiation', 
 export const FEE_BASIS = ['Per batch', 'Per day', 'Per half-day', 'Per participant', 'Fixed project', 'To confirm'];
 
 export const ACTION_STATUS = ['Open', 'In progress', 'Done', 'Recurring', 'Dropped'];
+export const EMPANEL_STATUS = ['Active', 'Pending', 'Expired', 'Not required'];
+export const ENGAGEMENT_LEVELS = ['High', 'Medium', 'Low'];
+export const INTERACTION_TOPICS = ['Proposal', 'PO / contract', 'Program delivery', 'Invoice / payment', 'Relationship', 'New requirement', 'Escalation'];
 export const PRIORITIES = ['High', 'Medium', 'Low'];
 export const INTERACTION_TYPES = ['Call', 'Meeting – virtual', 'Meeting – in person', 'Email', 'WhatsApp', 'Proposal presentation', 'Business review', 'Delivery visit', 'Event'];
 

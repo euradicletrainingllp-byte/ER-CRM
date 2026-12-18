@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   CalendarDays, FileText, Sparkles, Wallet, ClipboardCheck, Truck, ListTodo, LayoutDashboard, Link2, AlertTriangle,
-  ArrowUpRight, RefreshCw, UserPlus, EyeOff, Eye, CheckCircle2, Info, Star, Search,
+  ArrowUpRight, RefreshCw, UserPlus, EyeOff, Eye, CheckCircle2, Info, Star, Search, Target,
 } from 'lucide-react';
 import { useDirectory } from './pickers/index.jsx';
 import { INDUSTRIES } from '../config/clientOptions.js';
@@ -144,7 +144,7 @@ export function NameLinks({ c, index, canLink, aliasReady, busy, onLink, onIgnor
 
 /* ─── Tabs ─── */
 export const TAB_DEFS = [
-  ['overview', 'Overview', LayoutDashboard], ['ec', 'Engagements', CalendarDays], ['bd', 'Proposals', FileText], ['leads', 'Leads', Sparkles],
+  ['overview', 'Overview', LayoutDashboard], ['a360', 'Account 360', Target], ['ec', 'Engagements', CalendarDays], ['bd', 'Proposals', FileText], ['leads', 'Leads', Sparkles],
   ['finance', 'Finance', Wallet], ['delivery', 'Delivery', ClipboardCheck], ['vendors', 'Vendors & POs', Truck], ['tasks', 'Tasks', ListTodo],
 ];
 export function ProfileTabs({ tab, onTab, bucket, sm, showMoney }) {

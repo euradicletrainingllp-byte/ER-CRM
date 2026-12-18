@@ -203,8 +203,10 @@ export async function quickAddContact({ client, fullName, designation = '', emai
   if (!c) throw new Error('Pick a client from the Client Directory first.');
   const n = txt(fullName);
   if (!n) throw new Error('Type the contact name first.');
-  const fresh = await readTableFresh('contacts');
-  const same = fresh.find(p => (p.clientId === c.clientId || nameKey(p.clientName) === nameKey(c.name)) &&
+  // Excel can lag a moment behind a row just added — keep contacts this browser already knows, so IDs never repeat
+  const read = await readTableFresh('contacts'), ids = new Set(read.map(p => p.contactId));
+  const fresh = [...read, ...snap.contacts.filter(p => p.contactId && !ids.has(p.contactId))];
+  const same = read.find(p => (p.clientId === c.clientId || nameKey(p.clientName) === nameKey(c.name)) &&
     ((txt(email) && txt(p.email).toLowerCase() === txt(email).toLowerCase()) || nameKey(p.fullName) === nameKey(n)));
   if (same) { mergeRows('client-dir:contacts', fresh, 'contactId'); return { contact: same, created: false }; }
   const rec = { ...emptyRecord('contacts'), contactId: nextId('contacts', fresh), clientId: c.clientId, clientName: c.name, fullName: n,

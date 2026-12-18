@@ -16,7 +16,7 @@
  *
  * Commercial & billing fields are shown only to admins and people with Finance view access.
  */
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useMsal } from '@azure/msal-react';
 import {
   Building2, MapPin, Users, Briefcase, Phone, Mail, Linkedin, CalendarClock, FileText, Wallet, ShieldCheck, Star,
@@ -40,7 +40,9 @@ import { TeamPicker, ConsultantPicker, ProposalPicker } from '../components/pick
 import DirectoryCleanup, { fixNameRows } from '../components/DirectoryCleanup.jsx';
 import { useClientWorld, LiveStrip, NameLinks, ProfileTabs, AlertList, TrackerTab, UnlinkedView, profileDefaultsFrom } from '../components/Client360.jsx';
 import { clientSummary, nearClients, duplicateClients, splitAliases } from '../services/client360.js';
-import { aliasColumnReady } from '../services/clientsApi.js';
+import { aliasColumnReady, columnReady } from '../services/clientsApi.js';
+import { ControlTower, Account360, towerRows, TOWER_COLS } from '../components/ControlTower.jsx';
+import { useLocation } from 'react-router-dom';
 import { _rememberList as rememberList, peekList } from '../services/api.js';
 
 /* ─── Helpers ─── */
@@ -109,11 +111,14 @@ const FORMS = {
     { section: 'Relationship', fields: [
       F('owner', 'EuRadicle Account Owner', 'person'), F('secondaryOwner', 'Secondary Owner', 'person'),
       F('relStatus', 'Relationship Status', 'select', { options: O.REL_STATUS }), F('health', 'Relationship Health', 'select', { options: O.HEALTH }),
+      F('engagementLevel', 'Client Engagement Level', 'select', { options: O.ENGAGEMENT_LEVELS, optional: true }), F('riskReason', 'Relationship Risk Reason', 'text', { optional: true }),
+      F('openIssue', 'Open Issue (clear when resolved)', 'area', { full: true, optional: true }),
       F('clientSince', 'Client Since (Year)', 'num'), F('lastEngagement', 'Last Engagement Date', 'date'),
       F('howAcquired', 'How Acquired', 'select', { options: O.LEAD_SOURCES }), F('potential', 'Potential Revenue (₹)', 'num', { money: true }),
       F('needs', 'Key Business Needs', 'area', { full: true }), F('delivered', 'Programs Delivered', 'area', { full: true }),
       F('activePrograms', 'Active Programs', 'area', { full: true }), F('opportunities', 'Open Opportunities', 'area', { full: true })] },
     { section: 'Contract', fields: [
+      F('empanelStatus', 'Empanelment Status', 'select', { options: O.EMPANEL_STATUS, optional: true }), F('empanelUntil', 'Empanelment Valid Until', 'date', { optional: true }),
       F('contractBasis', 'Contract Basis', 'select', { options: O.CONTRACT_BASIS }), F('contractStatus', 'Contract / SOW Status', 'select', { options: O.CONTRACT_STATUS }),
       F('nda', 'NDA Signed', 'select', { options: O.YES_NO }), F('contractStart', 'Contract Start Date', 'date'), F('contractEnd', 'Contract End Date', 'date'),
       F('vendorReg', 'Vendor Registration', 'select', { options: O.VENDOR_REG }), F('contractLink', 'Contract / SOW Link', 'url', { full: true })] },
@@ -121,14 +126,14 @@ const FORMS = {
       F('dayRate', 'Standard Day Rate (₹)', 'num'), F('tsPolicy', 'T&S Policy', 'select', { options: O.TS_POLICY }),
       F('payDays', 'Payment Terms (Days)', 'num'), F('payBasis', 'Payment Terms Basis', 'select', { options: O.PAY_BASIS }),
       F('poRequired', 'PO Required', 'select', { options: O.PO_REQUIRED }), F('portal', 'Invoice Portal', 'select', { options: O.PORTALS }),
-      F('invoiceContact', 'Invoice Contact'), F('gstin', 'GSTIN'), F('payStatus', 'Payment Status', 'select', { options: O.PAY_STATUS }),
+      F('invoiceContact', 'Invoice Contact'), F('invoiceIssue', 'Invoice Issue (clear when resolved)', 'text', { optional: true }), F('invoiceIssueOwner', 'Invoice Issue Owner', 'person', { optional: true }), F('gstin', 'GSTIN'), F('payStatus', 'Payment Status', 'select', { options: O.PAY_STATUS }),
       F('outstanding', 'Outstanding Amount (₹)', 'num'), F('outstandingAsOf', 'Outstanding As Of', 'date'),
       F('commercialNotes', 'Commercial Notes', 'area', { full: true, ph: 'Per-batch fees, half-day rates, increases' }),
       F('tsNotes', 'T&S Notes', 'area', { full: true }), F('invoiceNotes', 'Invoice Process Notes', 'area', { full: true }),
       F('billingAddress', 'Billing Address', 'area', { full: true })] },
     { section: 'Delivery preferences', fields: [
       F('deliveryMode', 'Preferred Delivery Mode', 'select', { options: O.DELIVERY_MODES }), F('platform', 'Preferred Platform', 'select', { options: O.PLATFORMS }),
-      F('feedbackThreshold', 'Feedback Threshold'), F('feedbackProcess', 'Feedback Process', 'area', { full: true }),
+      F('preferredConsultant', 'Preferred Consultant', 'consultants', { optional: true }), F('feedbackThreshold', 'Feedback Threshold'), F('feedbackProcess', 'Feedback Process', 'area', { full: true }),
       F('facilitatorPrefs', 'Facilitator Preferences', 'area', { full: true }), F('branding', 'Branding & Compliance Notes', 'area', { full: true }),
       F('playbook', 'Operating Playbook', 'area', { full: true, rows: 4, ph: 'How to work with this client' })] },
     { section: 'Follow-up & admin', fields: [
@@ -160,7 +165,8 @@ const FORMS = {
     F('status', 'Status', 'select', { options: O.ACTION_STATUS }), F('priority', 'Priority', 'select', { options: O.PRIORITIES }),
     F('context', 'Context', 'area', { full: true })] }],
   interactions: [{ section: 'Interaction', fields: [
-    F('date', 'Date *', 'date'), F('type', 'Interaction Type', 'select', { options: O.INTERACTION_TYPES }), F('erAttendees', 'EuRadicle Attendees'),
+    F('date', 'Date *', 'date'), F('type', 'Interaction Type', 'select', { options: O.INTERACTION_TYPES }), F('topic', 'Topic', 'select', { options: O.INTERACTION_TOPICS, optional: true }),
+    F('linkedTo', 'Linked To', 'linked', { optional: true, ph: 'Proposal, PO, program or invoice' }), F('erAttendees', 'EuRadicle Attendees'),
     F('clientAttendees', 'Client Attendees'), F('summary', 'Summary *', 'area', { full: true }), F('outcome', 'Outcome / Decisions', 'area', { full: true }),
     F('nextStep', 'Next Step'), F('nextFollowUp', 'Next Follow-up Date', 'date')] }],
 };
@@ -178,8 +184,9 @@ function Select({ value, options, onChange }) {
 }
 
 /* ─── Generic add / edit modal ─── */
-function RecordModal({ kind, initial, defaults, title, onSave, onClose, saving, showMoney, clientNames }) {
+function RecordModal({ kind, initial, defaults, title, onSave, onClose, saving, showMoney, clientNames, linksOf }) {
   const isEdit = !!initial;
+  const askClient = kind !== 'clients' && !isEdit && !defaults?.clientId;      // logged from the Control Tower: pick the client here
   const [f, setF] = useState(() => ({ ...emptyRecord(kind), ...(isEdit ? initial : defaults) }));
   const set = (k, v) => setF(x => {
     const n = { ...x, [k]: v };
@@ -188,6 +195,8 @@ function RecordModal({ kind, initial, defaults, title, onSave, onClose, saving, 
   });
   const sections = FORMS[kind].filter(sec => showMoney || !sec.money);
   const missing = REQUIRED[kind].filter(k => !s(f[k]));
+  const noClient = askClient && !f.clientId;
+  const links = useMemo(() => (kind === 'interactions' && f.clientId ? linksOf?.(f.clientId) || [] : []), [kind, f.clientId, linksOf]);
   const dupName = kind === 'clients' && s(f.name) && clientNames.some(([id, n]) => norm(n) === norm(f.name) && id !== f.clientId);
   const similar = kind === 'clients' && s(f.name).length >= 3 && !dupName
     ? nearClients(f.name, clientNames.filter(([id]) => id !== f.clientId).map(([clientId, name]) => ({ clientId, name })), 4) : [];
@@ -200,6 +209,7 @@ function RecordModal({ kind, initial, defaults, title, onSave, onClose, saving, 
       case 'area':   return <textarea className="form-input" rows={fd.rows || 2} value={v} placeholder={fd.ph || ''} onChange={e => set(fd.k, e.target.value)} />;
       case 'person': return <TeamPicker value={v} onChange={x => set(fd.k, x)} placeholder="" />;
       case 'consultants': return <ConsultantPicker multiple value={v} onChange={x => set(fd.k, x)} placeholder="Type names; pick several" />;
+      case 'linked': return <><input className="form-input" list="cl-links" value={v} placeholder={fd.ph} onChange={e => set(fd.k, e.target.value)} /><datalist id="cl-links">{links.map(l => <option key={l} value={l} />)}</datalist></>;
       case 'proposal': return <ProposalPicker value={v} client={f.clientName || f.name} onChange={x => set(fd.k, x)} />;
       default:       return <input className="form-input" type={fd.type === 'email' ? 'email' : 'text'} value={v}
         placeholder={fd.ph || (fd.type === 'url' ? 'https://…' : '')} onChange={e => set(fd.k, e.target.value)} />;
@@ -209,11 +219,14 @@ function RecordModal({ kind, initial, defaults, title, onSave, onClose, saving, 
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-box" style={{ width: kind === 'clients' ? 880 : 720 }} onClick={e => e.stopPropagation()}>
         <div className="modal-title">{title}</div>
+        {askClient && <div className="form-grid"><div className="form-field full"><label className="form-label">Client *</label>
+          <select className="form-input" value={f.clientId} onChange={e => setF(x => ({ ...x, clientId: e.target.value, clientName: clientNames.find(([id]) => id === e.target.value)?.[1] || '' }))}>
+            <option value="">— select —</option>{[...clientNames].sort((a, b) => a[1].localeCompare(b[1])).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</select></div></div>}
         {sections.map(sec => (
           <div key={sec.section}>
             <div className="lv-form-section">{sec.section}</div>
             <div className="form-grid lv-grid-4">
-              {sec.fields.filter(fd => (showMoney || !fd.money) && (!fd.optional || aliasColumnReady())).map(fd => (
+              {sec.fields.filter(fd => (showMoney || !fd.money) && (!fd.optional || columnReady(kind, fd.k))).map(fd => (
                 <div key={fd.k} className={`form-field${fd.full ? ' full' : ''}`} data-pf={fd.k}>
                   <label className="form-label">{fd.label}</label>{input(fd)}
                 </div>
@@ -225,10 +238,10 @@ function RecordModal({ kind, initial, defaults, title, onSave, onClose, saving, 
           <div><b>Similar client{similar.length > 1 ? 's' : ''} already in the directory:</b> {similar.map(x => `${x.client.name} (${x.client.clientId} · ${x.score}% match)`).join(', ')}
             <em>If this is the same organisation, open that profile instead of creating a second one.</em></div></div>}
         <div style={{ display: 'flex', gap: 10, marginTop: 20, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button className="btn btn-cta" disabled={!!missing.length || saving || dupName} onClick={() => onSave(f)}>
+          <button className="btn btn-cta" disabled={!!missing.length || noClient || saving || dupName} onClick={() => onSave(f)}>
             {saving ? 'Saving…' : isEdit ? 'Update' : 'Save'}</button>
           <button className="btn btn-outline" onClick={onClose}>Cancel</button>
-          {!!missing.length && <span className="lv-req">* Required: {missing.map(k => labelOf(kind, k)).join(', ')}</span>}
+          {(noClient || !!missing.length) && <span className="lv-req">* Required: {[...(noClient ? ['Client'] : []), ...missing.map(k => labelOf(kind, k))].join(', ')}</span>}
           {dupName && <span className="lv-req">A client with this name already exists</span>}
         </div>
       </div>
@@ -298,13 +311,13 @@ function ClientCard({ c, kids, showMoney, onOpen, flag }) {
 }
 
 /* ─── Account profile ─── */
-function ClientProfile({ c, kids, rules, showMoney, perm, saving, nav, onBack, onEdit, onDelete, onAdd, onEditKid, onDeleteKid, onToggleAction, onFix, w, canSee, dups, onLink, onOpenClient }) {
+function ClientProfile({ c, kids, rules, showMoney, perm, saving, nav, onBack, onEdit, onDelete, onAdd, onEditKid, onDeleteKid, onToggleAction, onFix, w, canSee, dups, onLink, onOpenClient, startTab, onStartTab, backLabel }) {
   // Client 360 — everything the trackers hold for this client
-  const [tab, setTab] = useState('overview');
+  const [tab, setTab] = useState(startTab);
   const tabsRef = useRef(null);
   const { ensure } = w;
   useEffect(() => { ensure(); }, [ensure]);
-  useEffect(() => { setTab('overview'); }, [c.clientId]);
+  useEffect(() => { setTab(startTab); }, [c.clientId, startTab]);
   const bucket = w.index ? w.index.bucket(c.clientId) : null;
   const sm = useMemo(() => (bucket ? clientSummary(bucket) : null), [bucket]);
   const goTab = t => { setTab(t); setTimeout(() => tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30); };
@@ -390,7 +403,7 @@ function ClientProfile({ c, kids, rules, showMoney, perm, saving, nav, onBack, o
     <div className="cl-profile">
       {/* nav */}
       <div className="cl-nav">
-        <button className="btn btn-outline btn-sm cl-add" onClick={onBack}><ArrowLeft size={14} />All clients</button>
+        <button className="btn btn-outline btn-sm cl-add" onClick={onBack}><ArrowLeft size={14} />{backLabel}</button>
         <span className="lv-muted">{nav.pos}</span>
         <span style={{ flex: 1 }} />
         <button className="btn btn-outline btn-sm cl-add" disabled={!nav.prev} onClick={nav.goPrev}><ChevronLeft size={14} />{nav.prev?.name || 'Previous'}</button>
@@ -444,9 +457,11 @@ function ClientProfile({ c, kids, rules, showMoney, perm, saving, nav, onBack, o
       {!!dups?.length && <div className="c360-near"><AlertTriangle size={15} />
         <div><b>Possible duplicate profile:</b> {dups.map(d => <button key={d.client.clientId} type="button" className="c360-link" onClick={() => onOpenClient(d.client.clientId)}>{d.client.name} ({d.client.clientId} · {d.score}% match)</button>)}
           <em>If both are the same organisation, keep one profile and add the other name under “Also Known As”.</em></div></div>}
-      <div ref={tabsRef} className="c360-tabs-anchor"><ProfileTabs tab={tab} onTab={setTab} bucket={bucket} sm={sm} showMoney={showMoney} /></div>
+      <div ref={tabsRef} className="c360-tabs-anchor"><ProfileTabs tab={tab} onTab={k => { setTab(k); if (k === 'overview' || k === 'a360') onStartTab(k); }} bucket={bucket} sm={sm} showMoney={showMoney} /></div>
 
-      {tab !== 'overview' && <div className="c360-pane"><TrackerTab tab={tab} bucket={bucket} sm={sm} showMoney={showMoney} canSee={canSee} loading={w.loading} /></div>}
+      {tab === 'a360' && <><AlertList sm={sm} showMoney={showMoney} onTab={goTab} />
+        <Account360 c={c} kids={kids} sm={sm} bucket={bucket} showMoney={showMoney} canSee={canSee} perm={perm} loading={w.loading} onEdit={onEdit} onAdd={onAdd} onEditKid={onEditKid} onTab={goTab} /></>}
+      {tab !== 'overview' && tab !== 'a360' && <div className="c360-pane"><TrackerTab tab={tab} bucket={bucket} sm={sm} showMoney={showMoney} canSee={canSee} loading={w.loading} /></div>}
       {tab === 'overview' && <AlertList sm={sm} showMoney={showMoney} onTab={goTab} />}
 
       {tab === 'overview' && pct < 60 && (
@@ -672,9 +687,12 @@ function ClientProfile({ c, kids, rules, showMoney, perm, saving, nav, onBack, o
 }
 
 /* ─── Page ─── */
-const VIEWS = [['clients', 'Clients'], ['contacts', 'Contacts'], ['actions', 'Actions'], ['programs', 'Programs'], ['unlinked', 'Not in directory']];
+const VIEWS = [['tower', 'Control Tower'], ['clients', 'Clients'], ['contacts', 'Contacts'], ['actions', 'Actions'], ['interactions', 'Interactions'], ['programs', 'Programs'], ['unlinked', 'Not in directory']];
 const EMPTY_DATA = { clients: [], contacts: [], programs: [], actions: [], interactions: [] };
 const SORTS = [['id', 'Client ID'], ['name', 'Name A–Z'], ['dues', 'Highest dues'], ['actions', 'Most open actions'], ['followup', 'Next follow-up']];
+
+const savedChoice = k => { try { return localStorage.getItem(`ercrm.clients.${k}`); } catch { return null; } };
+const keepChoice = (k, v) => { try { localStorage.setItem(`ercrm.clients.${k}`, v); } catch { /* ignore */ } };
 
 export default function ClientDirectory({ onRefreshed }) {
   const { accounts } = useMsal();
@@ -688,7 +706,11 @@ export default function ClientDirectory({ onRefreshed }) {
   const [loading, setLoading] = useState(() => !peekClientDirectory() && clientsConfigured());
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
-  const [view, setView] = useState('clients');
+  // Control Tower and Clients: the one used last opens first. Same for a client's Overview / Account 360 tab.
+  const [view, setView] = useState(() => (savedChoice('view') === 'clients' ? 'clients' : 'tower'));
+  const [profTab, setProfTab] = useState(() => (savedChoice('profileTab') === 'a360' ? 'a360' : 'overview'));
+  const [backTo, setBackTo] = useState('clients');     // where “All clients” returns to
+  const location = useLocation();
   const [layout, setLayout] = useState(() => { try { return localStorage.getItem('ercrm.clients.layout') || 'grid'; } catch { return 'grid'; } });
   const [sortBy, setSortBy] = useState('id');
   const [search, setSearch] = useState('');
@@ -716,6 +738,8 @@ export default function ClientDirectory({ onRefreshed }) {
     finally { setLoading(false); setRefreshing(false); }
   };
   useEffect(() => { load(); }, []);
+  const openFromTower = id => { setBackTo('tower'); setView('clients'); setSelected(id); };
+  useEffect(() => { const id = location.state?.openClient; if (id) openFromTower(id); }, [location.key]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Read the trackers quietly once the directory is on screen (names without a profile, near matches)
   const { ensure: ensureWorld } = w;
   useEffect(() => { if (loading || !data.clients.length) return undefined; const t = setTimeout(ensureWorld, 800); return () => clearTimeout(t); }, [loading, data.clients.length, ensureWorld]);
@@ -913,6 +937,14 @@ export default function ClientDirectory({ onRefreshed }) {
     setModal({ kind, defaults });
   };
 
+  /** Records an interaction can be linked to: this client's proposals, POs and programs. */
+  const linksOf = useCallback(id => {
+    const b = w.index?.bucket(id); if (!b) return [];
+    const uniq = l => [...new Set(l.filter(Boolean))];
+    return uniq([...b.bd.map(r => s(r.proposalId) && `Proposal ${s(r.proposalId)}${s(r.programTopic) ? ` · ${s(r.programTopic)}` : ''}`),
+      ...b.po.map(p => `PO ${s(p.poNumber) || p.poId}`), ...b.ec.map(e => s(e.topic) && `Program · ${s(e.topic)}`), ...b.ec.map(e => s(e.invoiceNo) && `Invoice ${s(e.invoiceNo)}`)]);
+  }, [w.index]);
+
   /* ─── Reminders popup ─── */
   const rules = useMemo(() => (showMoney ? CLIENT_RULES : { ...CLIENT_RULES, fields: CLIENT_RULES.fields.filter(f => !f.money) }), [showMoney]);
   const pendingBar = useMemo(() => pendingItems(filtered, rules, c => ({
@@ -926,8 +958,9 @@ export default function ClientDirectory({ onRefreshed }) {
     return tasks.length ? { id: c.clientId, serial: c.clientId.replace(/^CL-0*/, ''), title: c.name, subtitle: c.owner ? `owner ${c.owner}` : '', tasks, row: c } : null;
   }).filter(Boolean), [filtered, kidsOf]);
   const fixField = (c, f) => { setModal({ kind: 'clients', rec: c }); setTimeout(() => revealField(f.key, f.label), 60); };
-  const openPending = (it, f) => { setView('clients'); setSelected(it.row.clientId); fixField(it.row, f); };
+  const openPending = (it, f) => { setProfTab('overview'); setView('clients'); setSelected(it.row.clientId); fixField(it.row, f); };
   const openDue = (it, t) => {
+    setProfTab('overview');
     setView('clients'); setSelected(it.row.clientId);
     if (t?.key) setTimeout(() => revealField(t.key, ''), 120);
   };
@@ -962,6 +995,8 @@ export default function ClientDirectory({ onRefreshed }) {
   };
   const q = norm(search);
   const matchQ = r => !q || q.split(' ').every(w => Object.values(r).map(norm).join(' | ').includes(w));
+  const pickView = k => { setView(k); setSelected(null); setBackTo('clients'); if (k === 'tower' || k === 'clients') keepChoice('view', k); };
+  const towerCan = page => page === 'clients' || (page === 'finance' ? showMoney : canAccess(page));
   const viewLabel = (VIEWS.find(v => v[0] === view) || ['cleanup', 'Clean-up'])[1];
 
   const modalTitle = m => {
@@ -991,20 +1026,20 @@ export default function ClientDirectory({ onRefreshed }) {
       {toast && <div className="lv-toast">{toast}</div>}
       <datalist id="cl-names">{names.map(n => <option key={n} value={n} />)}</datalist>
       {modal && <RecordModal kind={modal.kind} initial={modal.rec} defaults={modal.defaults} title={modalTitle(modal)} showMoney={showMoney}
-        clientNames={clientNames} saving={saving} onClose={() => setModal(null)} onSave={r => save(modal.kind, r, !modal.rec)} />}
+        clientNames={clientNames} linksOf={linksOf} saving={saving} onClose={() => setModal(null)} onSave={r => save(modal.kind, r, !modal.rec)} />}
 
       {!(view === 'clients' && sel) && <>
-        <div className="kpi-compact">
+        {view !== 'tower' && <div className="kpi-compact">
           <div className="kpi-card"><div className="kpi-label">Existing clients</div><div className="kpi-value">{quickCount.existing}</div><div className="kpi-sub">{isFilteredKpi ? `${kpiClients.length} filtered · ` : ''}{data.clients.length} in the directory · {quickCount.prospect} prospects</div></div>
           <div className="kpi-card"><div className="kpi-label">Active relationships</div><div className="kpi-value">{kpiClients.filter(c => c.relStatus === 'Active').length}</div><div className="kpi-sub">{kpiClients.filter(c => c.health === 'Red').length} at risk (red)</div></div>
           {showMoney
             ? <div className="kpi-card"><div className="kpi-label">Outstanding</div><div className="kpi-value">{inrShort(outstanding)}</div><div className="kpi-sub">{quickCount.dues} clients with dues</div></div>
             : <div className="kpi-card"><div className="kpi-label">Contacts</div><div className="kpi-value">{kpiContacts.length}</div><div className="kpi-sub">{isFilteredKpi ? 'across the filtered clients' : 'across all clients'}</div></div>}
           <div className="kpi-card accent"><div className="kpi-label">Open actions</div><div className="kpi-value" style={{ color: overdueActs.length ? 'var(--error)' : undefined }}>{openActs.length}</div><div className="kpi-sub">{overdueActs.length} overdue</div></div>
-        </div>
+        </div>}
 
         <div className="filter-bar lv-filters" style={{ flexShrink: 0 }}>
-          <div className="lv-tabs">{[...VIEWS, ...(isAdmin ? [['cleanup', '🧹 Clean-up']] : [])].map(([k, l]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{l}{k === 'unlinked' && !!unlinkedOpen?.length && <b className="c360-tab-badge">{unlinkedOpen.length}</b>}</button>)}</div>
+          <div className="lv-tabs">{[...VIEWS, ...(isAdmin ? [['cleanup', '🧹 Clean-up']] : [])].map(([k, l]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => pickView(k)}>{l}{k === 'unlinked' && !!unlinkedOpen?.length && <b className="c360-tab-badge">{unlinkedOpen.length}</b>}</button>)}</div>
           <input className="form-input wide" placeholder="🔍 Client, contact, program, city…" value={search} onChange={e => setSearch(e.target.value)} />
           {view === 'clients' && <>
             <select className="form-input" value={industryF} onChange={e => setIndustryF(e.target.value)}>
@@ -1024,17 +1059,25 @@ export default function ClientDirectory({ onRefreshed }) {
               <button className={layout === 'list' ? 'on' : ''} title="Table" onClick={() => setLayout('list')}><List size={14} /></button>
             </div>
           </>}
-          <button className="btn btn-outline btn-sm" onClick={load} disabled={refreshing}>{refreshing ? '⟳' : '↺'}</button>
+          {view === 'tower' && <select className="form-input" value={ownerF} onChange={e => setOwnerF(e.target.value)} title="KAM" aria-label="KAM">
+            <option value="All">All KAMs</option>{owners.map(i => <option key={i}>{i}</option>)}</select>}
+          <button className="btn btn-outline btn-sm" onClick={() => { load(); if (view === 'tower') w.refresh(true); }} disabled={refreshing}>{refreshing ? '⟳' : '↺'}</button>
           {view === 'clients'
             ? <ExportButton page="clients" filename="Client Directory" sheetName="Clients" rows={() => filtered} columns={clientCols} />
+            : view === 'tower' ? <ExportButton page="clients" filename="Key Account Control Tower" sheetName="Control Tower" columns={TOWER_COLS}
+                rows={() => towerRows({ clients: kpiClients, kidsOf, index: w.index, ecRows: w.world?.rows.ec || [], showMoney }, towerCan)} />
             : view !== 'cleanup' && view !== 'unlinked' && <ExportButton page="clients" filename={`Client ${viewLabel}`} sheetName={viewLabel} rows={() => data[view].filter(matchQ)} columns={colsOf(view)} />}
           {perm.create && view === 'clients' && <button className="btn btn-primary btn-sm" onClick={() => openAdd('clients', null)}>+ Add Client</button>}
+          {perm.create && ['tower', 'interactions'].includes(view) && <button className="btn btn-primary btn-sm" onClick={() => openAdd('interactions', null)}>+ Log interaction</button>}
         </div>
 
         {view === 'clients' && <div className="lv-quickfilters">
           {QUICK.map(([k, l]) => <button key={k} className={`lv-qf${quick === k ? ' on' : ''}`} onClick={() => setQuick(k)}>{l} <b>{quickCount[k]}</b></button>)}
         </div>}
       </>}
+
+      {view === 'tower' && <ControlTower clients={kpiClients} total={data.clients.length} filtered={isFilteredKpi} kidsOf={kidsOf} w={w} showMoney={showMoney} canSee={canAccess}
+        unlinked={unlinkedOpen?.length || 0} onViewLog={() => pickView('interactions')} onOpenClient={openFromTower} />}
 
       {view === 'clients' && (
         <div className="tracker-scroll cl-scroll">
@@ -1047,7 +1090,8 @@ export default function ClientDirectory({ onRefreshed }) {
             </button>)}
           {sel ? (
             <ClientProfile c={sel} kids={kidsOf(sel.clientId)} rules={rules} showMoney={showMoney} perm={perm} saving={saving} nav={nav}
-              onBack={() => setSelected(null)} onEdit={() => setModal({ kind: 'clients', rec: sel })} onDelete={removeClient}
+              startTab={profTab} onStartTab={k => { setProfTab(k); keepChoice('profileTab', k); }} backLabel={backTo === 'tower' ? 'Control Tower' : 'All clients'}
+              onBack={() => { setSelected(null); if (backTo === 'tower') { setView('tower'); setBackTo('clients'); } }} onEdit={() => setModal({ kind: 'clients', rec: sel })} onDelete={removeClient}
               onAdd={k => openAdd(k)} onEditKid={(kind, rec) => setModal({ kind, rec })} onDeleteKid={removeKid}
               onToggleAction={toggleAction} onFix={f => fixField(sel, f)}
               w={w} canSee={canAccess} dups={dupMap.get(sel.clientId)} onLink={linkName} onOpenClient={id => setSelected(id)} />
@@ -1100,6 +1144,14 @@ export default function ClientDirectory({ onRefreshed }) {
               <td>{a.due ? dueChip(a.due) : <span className="lv-muted">{a.timing || '—'}</span>}</td><td>{a.status || 'Open'}</td><td>{a.priority}</td>
               <td className="lv-muted" style={{ maxWidth: 300 }}>{a.context}</td>
             </tr>))}</tbody></table></div></div></div>}
+
+      {view === 'interactions' && <div className="tracker-scroll"><div className="card" style={{ padding: 16 }}><div className="table-wrap">
+        <table className="lv-table cl-table"><thead><tr><th>Date</th><th>Client</th><th>With</th><th>Channel</th><th>Topic</th><th>Summary</th><th>Decision</th><th>Next step</th><th>Follow-up</th><th>Linked to</th></tr></thead>
+          <tbody>{data.interactions.filter(matchQ).sort((a, b) => String(b.date).localeCompare(String(a.date))).map(i => (
+            <tr key={i.interactionId} onClick={() => goClient(i)}>
+              <td style={{ whiteSpace: 'nowrap' }}>{fmtD(i.date)}</td><td><b>{i.clientName}</b></td><td>{i.clientAttendees || '—'}</td><td>{i.type || '—'}</td><td>{i.topic || '—'}</td>
+              <td style={{ maxWidth: 280 }}>{i.summary}</td><td style={{ maxWidth: 240 }}>{i.outcome || '—'}</td><td>{i.nextStep || '—'}</td><td>{i.nextFollowUp ? fmtD(i.nextFollowUp) : '—'}</td><td>{i.linkedTo || '—'}</td>
+            </tr>))}{!data.interactions.filter(matchQ).length && <tr><td colSpan={10}><div className="lv-empty">No interactions {q ? 'match this search' : 'logged yet'}.</div></td></tr>}</tbody></table></div></div></div>}
 
       {view === 'programs' && <div className="tracker-scroll"><div className="card" style={{ padding: 16 }}><div className="table-wrap">
         <table className="lv-table cl-table"><thead><tr><th>Client</th><th>Program</th><th>FY</th><th>Status</th><th>Batches</th><th>Participants</th>

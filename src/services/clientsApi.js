@@ -56,11 +56,14 @@ export const TABLES = {
       folderLink: 'Account Folder Link', comments: 'Overall Comments', dataNotes: 'Data Source / Verification Notes',
       createdBy: 'Created By', createdOn: 'Created On', updatedBy: 'Last Updated By', updatedOn: 'Last Updated On',
       aliases: 'Also Known As',          // other spellings used in the trackers, one per line / separated by ;
+      // Key account fields (18 Dec 2026)
+      empanelStatus: 'Empanelment Status', empanelUntil: 'Empanelment Valid Until', engagementLevel: 'Client Engagement Level', riskReason: 'Relationship Risk Reason',
+      preferredConsultant: 'Preferred Consultant', openIssue: 'Open Issue', invoiceIssue: 'Invoice Issue', invoiceIssueOwner: 'Invoice Issue Owner',
     },
     // Columns added after the first workbook: sent to Excel only once the header has been seen in a read,
     // so saves keep working until the column is added to ClientTable.
-    optional: ['aliases'],
-    dates: ['lastEngagement', 'contractStart', 'contractEnd', 'outstandingAsOf', 'lastInteraction', 'nextFollowUp', 'createdOn', 'updatedOn'],
+    optional: ['aliases', 'empanelStatus', 'empanelUntil', 'engagementLevel', 'riskReason', 'preferredConsultant', 'openIssue', 'invoiceIssue', 'invoiceIssueOwner'],
+    dates: ['empanelUntil', 'lastEngagement', 'contractStart', 'contractEnd', 'outstandingAsOf', 'lastInteraction', 'nextFollowUp', 'createdOn', 'updatedOn'],
     nums: ['clientSince', 'potential', 'dayRate', 'payDays', 'outstanding'],
   },
   contacts: {
@@ -101,14 +104,16 @@ export const TABLES = {
       interactionId: 'Interaction ID', clientId: 'Client ID', clientName: 'Client Name', date: 'Date', type: 'Interaction Type',
       erAttendees: 'EuRadicle Attendees', clientAttendees: 'Client Attendees', summary: 'Summary', outcome: 'Outcome / Decisions',
       nextStep: 'Next Step', nextFollowUp: 'Next Follow-up Date', loggedBy: 'Logged By',
+      topic: 'Topic', linkedTo: 'Linked To',
     },
+    optional: ['topic', 'linkedTo'],
     dates: ['date', 'nextFollowUp'], nums: [],
   },
 };
 
 /** Client fields shown / edited / exported only for admins and Finance viewers. */
 export const CLIENT_MONEY_KEYS = ['potential', 'dayRate', 'commercialNotes', 'tsPolicy', 'tsNotes', 'payDays', 'payBasis', 'poRequired',
-  'portal', 'invoiceContact', 'invoiceNotes', 'gstin', 'billingAddress', 'payStatus', 'outstanding', 'outstandingAsOf'];
+  'portal', 'invoiceContact', 'invoiceNotes', 'gstin', 'billingAddress', 'payStatus', 'outstanding', 'outstandingAsOf', 'invoiceIssue', 'invoiceIssueOwner'];
 export const PROGRAM_MONEY_KEYS = ['feeBasis', 'feeRate', 'tsTerms', 'poRef', 'poValue'];
 
 export const emptyRecord = kind => Object.fromEntries(Object.keys(TABLES[kind].cols).map(k => [k, '']));
@@ -121,6 +126,8 @@ function noteOptional(kind, rawRows) {
   const keys = new Set(Object.keys(rawRows[0]).map(flat));
   for (const k of t.optional) { const h = t.cols[k]; if (keys.has(flat(h))) seenOptional.add(h); else seenOptional.delete(h); }
 }
+/** True once an optional column (see TABLES[kind].optional) has been seen in Excel. */
+export const columnReady = (kind, k) => seenOptional.has(TABLES[kind].cols[k]);
 /** True once ClientTable has the "Also Known As" column (needed to save name links from the CRM). */
 export const aliasColumnReady = () => seenOptional.has(TABLES.clients.cols.aliases);
 

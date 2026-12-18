@@ -21,9 +21,10 @@ import PendingFieldsBar, { revealField } from '../components/PendingFieldsBar.js
 import { pendingItems, BD_RULES, SOL_RULES, toIso } from '../config/pendingFields.js';
 import { getLeads, updateLead } from '../services/leadsVendorsApi.js';
 import { ClientPicker, ContactPicker, ensureClientInDirectory, needsContactSave, saveTypedContact, SaveContactTick, IndustryField, useDirectory } from '../components/pickers/index.jsx';
-import { fillNonEmpty, clientIndustry } from '../services/directoryCache.js';
+import { fillNonEmpty, clientIndustry, findClient } from '../services/directoryCache.js';
 import { CategorySelect } from '../components/CategoryPicker.jsx';
 import { splitCategories } from '../config/devCategories.js';
+import { blankPoc, parsePocs } from '../utils/pocs.js';
 import { useMsal } from '@azure/msal-react';
 
 // In Process and Won proposals must carry the Operations checklist ticked by the BD person
@@ -278,16 +279,6 @@ const splitList = v => String(v ?? '').split(/[;\n|]+/).map(x => x.trim()).filte
 const joinList  = a => [...new Set(a.map(x => String(x).trim()).filter(Boolean))].join('; ');
 const isEmail   = v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim());
 // Additional POCs live in one Excel cell as a JSON list of { name, email, phone, designation }
-const blankPoc = () => ({ name: '', email: '', phone: '', designation: '' });
-function parsePocs(v) {
-  const txt = String(v ?? '').trim();
-  if (!txt) return [];
-  try {
-    const a = JSON.parse(txt);
-    if (Array.isArray(a)) return a.map(p => ({ ...blankPoc(), ...Object.fromEntries(Object.entries(p || {}).map(([k, x]) => [k, String(x ?? '')])) }));
-  } catch { /* typed straight into Excel as plain text */ }
-  return [{ ...blankPoc(), name: txt }];
-}
 function serializePocs(list) {
   const kept = (list || [])
     .map(p => ({ name: String(p.name || '').trim(), designation: String(p.designation || '').trim(), email: String(p.email || '').trim(), phone: String(p.phone || '').trim() }))
@@ -350,6 +341,21 @@ function AdditionalPocsEditor({ value, onChange, client }) {
       <button type="button" className="btn btn-outline btn-sm" style={{ alignSelf: 'flex-start', padding: '4px 10px', fontSize: 12 }}
         onClick={() => setList([...list, blankPoc()])}>+ Add POC</button>
     </div>
+  );
+}
+
+/** Additional POCs with a name that are not yet in the client's contacts (Client Directory). */
+const newExtraPocs = (client, value) => parsePocs(value).filter(p => needsContactSave(client, p.name, p.email));
+function ExtraPocsTick({ client, value, checked, onChange }) {
+  const d = useDirectory();
+  if (!parsePocs(value).some(p => String(p.name || '').trim())) return null;
+  if (d.ready.clients && String(client || '').trim() && !findClient(client, d))
+    return <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>Client is not in the Client Directory, so these POCs are saved only here.</span>;
+  const n = newExtraPocs(client, value).length;
+  if (!n) return null;
+  return (
+    <label className="ep-tick"><input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} />
+      Save {n} additional POC{n > 1 ? 's' : ''} to {findClient(client, d).name}'s contacts</label>
   );
 }
 
@@ -594,6 +600,7 @@ function BDModal({ initial, onSave, onClose, saving, bdRows, allRows }) {
           </Field>
           <Field label="Additional Client POCs">
             <AdditionalPocsEditor client={form.clientName} value={form.additionalPocs} onChange={v => set('additionalPocs', v)} />
+            <ExtraPocsTick client={form.clientName} value={form.additionalPocs} checked={form._saveExtraPocs !== false} onChange={v => set('_saveExtraPocs', v)} />
           </Field>
 
           {/* ── Date of Discussion — auto-fills BD Month on change ── */}
@@ -1312,6 +1319,9 @@ export default function SolutionTracker({ onRefreshed, view }) {
         if (form._fromLead) notes.push((await ensureClientInDirectory(form.clientName, by, { note: `Added when lead ${form._fromLead} moved to BD (${form.proposalId})` })).msg);
         if (form._saveContact !== false && needsContactSave(form.clientName, form.clientPoc, form.clientPocEmail))
           notes.push(await saveTypedContact({ client: form.clientName, fullName: form.clientPoc, designation: form.clientPocDesignation, email: form.clientPocEmail, mobile: form.contactNumber }, by));
+        // Additional POCs: one after the other, so every contact gets its own Contact ID
+        if (form._saveExtraPocs !== false) for (const p of newExtraPocs(form.clientName, form.additionalPocs))
+          if (needsContactSave(form.clientName, p.name, p.email)) notes.push(await saveTypedContact({ client: form.clientName, fullName: p.name, designation: p.designation, email: p.email, mobile: p.phone }, by));
         const bad = notes.filter(m => /not added/.test(m));
         if (bad.length) alert(`Saved. ${bad.join('\n')}`);
       }
