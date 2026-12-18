@@ -406,6 +406,18 @@ export async function getEngagements(filters = {}) {
   return mapEngagementRows(ecRawRows(await callEngagementFlow('get', filters)));
 }
 
+const SERIAL_HEADERS = ['serialnumber', 'serialno', 'srno', 'slno', 'sno'];
+/** Value of the Engagement Calendar's serial number column (S No / SNo / S.No. / Sr No / Serial Number …), or '—'. */
+export function ecSerial(r) {
+  const found = {};
+  for (const [k, v] of Object.entries(r || {})) {
+    const n = k.toLowerCase().replace(/[^a-z]/g, '');
+    if (SERIAL_HEADERS.includes(n) && String(v ?? '').trim() !== '' && !(n in found)) found[n] = v;
+  }
+  const hit = SERIAL_HEADERS.find(n => n in found);
+  return hit ? found[hit] : '—';
+}
+
 function mapEngagementRows(rows) {
   return rows.map((r, i) => {
     // PA renames columns — try every known variant (column is now 'EG ID' with a space)
@@ -416,8 +428,9 @@ function mapEngagementRows(rows) {
     return {
       id: i + 1,
       egId: String(egId),
-      // Excel column is 'SNo' — read it first so the real S No is used (not the list index)
-      sno:  getField(r, 'SNo', 'S No', 'S.No', 'S_No', 'sno') ?? i + 1,
+      // Excel's serial number column, however its header is spelled. Blank ('—') when Excel sends none —
+      // never the row position or the Index.
+      sno:  ecSerial(r),
       engagementKey: readKey(r),
       company:     getField(r, 'Company', 'company') ?? '',
       // EC column is ' Start Date' (leading space). PA converts spaces→underscores,

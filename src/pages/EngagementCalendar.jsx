@@ -680,7 +680,7 @@ const defaultStart = span => {
 const SPAN_OPTIONS = [1, 2, 3, 4, 6, 12];
 const MIN_YEAR = 2022;
 const MAX_SPAN = 24;
-const rowKey = e => `${e.egId}|${e.sno}`;
+const rowKey = e => `${e.egId}|${e.engagementKey || e.sno}`;   // Index is unique; S No is display only
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 // 'All years' view: every month from the earliest to the latest start date in the data
 const ALL_FROM = '1900-01-01', ALL_TO = '2999-12-31';

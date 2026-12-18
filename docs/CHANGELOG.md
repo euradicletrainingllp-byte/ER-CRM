@@ -584,3 +584,8 @@
 - PO form: "PO Links" has a separate field per link (PO 1, PO 2 …) with Open, ✕ and "+ Add link". Pasting several links into one field spreads them out.
 - Still one `PO Link` Excel cell (joined with ", "). `splitLinks` no longer breaks a link that itself contains a comma / semicolon; new `joinLinks`.
 - Files: src/pages/POTracker.jsx, src/services/poApi.js. No manual setup.
+
+## 2026-12-18 — Engagement Calendar: S No read from Excel's serial number column
+- `ecSerial` (api.js) finds the column however it is spelled (S No, SNo, S.No., Sr No, Sl No, Serial Number). No more fallback to the row position; shows "—" when Excel sends none.
+- List rows are matched by Index internally (`rowKey`), S No is display only.
+- Files: src/services/api.js, src/pages/EngagementCalendar.jsx. No manual setup if ENGAGEMENT_CRUD "get" returns the column.
