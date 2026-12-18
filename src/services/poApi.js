@@ -55,8 +55,15 @@ export const updatePO = p => {
 };
 export const deletePO = id => callFlow('PO_CRUD', { action: 'delete', sno: id });
 
-/** Links typed in the PO Link cell — several allowed, separated by a comma, semicolon, space or new line. */
-export const splitLinks = v => [...new Set(txt(v).split(/[\s,;]+/).map(txt).filter(Boolean))].map(u => (/^https?:\/\//i.test(u) ? u : `https://${u}`));
+/**
+ * Links in the PO Link cell — separated by a space / new line, or a comma / semicolon followed by a space or the next http link.
+ * A comma or semicolon inside a link is part of that link (older links saved without http still split on every comma).
+ */
+export const splitLinks = v => [...new Set(txt(v).split(/\s+|[,;]+(?=\s|$|https?:\/\/)/i)
+  .flatMap(p => (/^https?:\/\//i.test(p) ? [p] : p.split(/[,;]+/))).map(txt).filter(Boolean))]
+  .map(u => (/^https?:\/\//i.test(u) ? u : `https://${u}`));
+/** Link fields → one PO Link cell. Spaces inside a link are encoded so it stays one link. */
+export const joinLinks = list => list.map(u => txt(u).replace(/\s+/g, '%20')).filter(Boolean).join(', ');
 
 /**
  * Live usage from the Engagement Calendar (cancelled / lost rows not counted).

@@ -2,7 +2,7 @@
  * PO Tracker (/po) — every client PO: value, date received, engagements it covers (EC Index), used and balance.
  * Used = Σ Price (INR) of the linked Engagement Calendar rows marked Delivered; Booked = linked rows not yet Delivered
  * (cancelled / lost excluded). Balance = Value − Used − Booked. Used and Balance are written to Excel on each save.
- * PO Link may hold several links (comma separated) — each gets its own button.
+ * PO Link may hold several links — one field each in the form, one button each in the list (stored comma separated in one cell).
  */
 import { useState, useEffect, useMemo, Fragment } from 'react';
 import { useMsal } from '@azure/msal-react';
@@ -14,8 +14,9 @@ import { EngagementCard } from './EngagementCalendar.jsx';
 import { usePermissions } from '../hooks/usePermissions.js';
 import { getAllEngagementsCached, peekAllEngagements } from '../services/api.js';
 import { ClientPicker, ContactPicker, ProposalPicker } from '../components/pickers/index.jsx';
+import { LinkInput } from '../components/LinkButton.jsx';
 import { fillNonEmpty } from '../services/directoryCache.js';
-import { getPOs, peekPOs, addPO, updatePO, deletePO, nextPoId, poConfigured, poUsage, poStatus, splitIdx, splitLinks, PO_STATUS } from '../services/poApi.js';
+import { getPOs, peekPOs, addPO, updatePO, deletePO, nextPoId, poConfigured, poUsage, poStatus, splitIdx, splitLinks, joinLinks, PO_STATUS } from '../services/poApi.js';
 
 const inr = v => '₹ ' + Math.round(Number(v) || 0).toLocaleString('en-IN');
 const fmtD = d => (/^\d{4}-\d{2}-\d{2}/.test(d || '') ? new Date(d.slice(0, 10) + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
@@ -57,6 +58,27 @@ const daysTo = d => (d ? Math.round((new Date(d + 'T00:00:00') - new Date(today(
 const BADGE = { Active: ['#3E3264', '#f3eef7'], 'Fully Used': ['#0AC44B', '#F0FFF4'], Expired: ['#E98272', '#FFF5F5'], Closed: ['#6B7280', '#F2F2F2'] };
 const EMPTY = { poId: '', poNumber: '', client: '', poDate: '', receivedDate: '', proposalId: '', scope: '', value: '', gstIncluded: 'No', validFrom: '', validTo: '', indexes: '', status: 'Active', link: '', spoc: '', remarks: '', createdBy: '' };
 
+/** One field per PO link. Pasting several links into a field spreads them over separate fields. */
+export function POLinksField({ value, onChange }) {
+  const [links, setLinks] = useState(() => { const l = splitLinks(value); return l.length ? l : ['']; });
+  const apply = next => { const l = next.length ? next : ['']; setLinks(l); onChange(joinLinks(l)); };
+  const edit = (i, v) => {
+    const parts = (v.match(/https?:\/\//gi) || []).length > 1 ? splitLinks(v) : [v];
+    apply([...links.slice(0, i), ...(parts.length > 1 ? parts : [v]), ...links.slice(i + 1)]);
+  };
+  return (
+    <div className="form-field full"><label className="form-label">PO Links</label>
+      {links.map((l, i) => (
+        <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 }}>
+          <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--navy)', width: 36, flexShrink: 0 }}>PO {i + 1}</span>
+          <LinkInput className="form-input" value={l} onChange={v => edit(i, v)} />
+          {(links.length > 1 || l) && <button type="button" className="btn btn-sm btn-secondary" title="Remove this link" aria-label={`Remove PO link ${i + 1}`} onClick={() => apply(links.filter((_, x) => x !== i))}>✕</button>}
+        </div>))}
+      <button type="button" className="btn btn-sm btn-secondary" style={{ alignSelf: 'flex-start' }} disabled={!links[links.length - 1].trim()} onClick={() => setLinks([...links, ''])}>+ Add link</button>
+    </div>
+  );
+}
+
 function POForm({ initial, ec, onSave, onClose, saving }) {
   const [f, setF] = useState(initial);
   const [q, setQ] = useState('');
@@ -90,7 +112,7 @@ function POForm({ initial, ec, onSave, onClose, saving }) {
           <div className="form-field"><label className="form-label">Client SPOC</label>
             <ContactPicker client={f.client} value={f.spoc} onChange={v => setF(x => ({ ...x, spoc: v }))} /></div>
           <div className="form-field"><label className="form-label">Status</label><select className="form-input" value={f.status} onChange={set('status')}>{PO_STATUS.map(s => <option key={s}>{s}</option>)}</select></div>
-          {fld('PO Link (several: separate with a comma)', 'link')}
+          <POLinksField value={f.link} onChange={v => setF(x => ({ ...x, link: v }))} />
           <div className="form-field full"><label className="form-label">Description / Scope</label><input className="form-input" value={f.scope} onChange={set('scope')} /></div>
           <div className="form-field full">
             <label className="form-label">Engagements covered ({sel.length}) · used {inr(u.used)} (delivered) · booked {inr(u.booked)} · balance <b style={{ color: u.balance < 0 ? 'var(--error)' : undefined }}>{inr(u.balance)}</b></label>

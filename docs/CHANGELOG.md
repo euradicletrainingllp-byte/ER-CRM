@@ -579,3 +579,8 @@
 - Manual setup pending: "query" case in the CRM Activity Log flow (Get items + Response 200 JSON array). Until it is added, the card shows only this browser's saves.
 - 2026-12-10 (2): 7 / 15 / 30 days toggle on the "Last N Days" band. It sets the KPI row, Solutions Shared, Wins, Lost and Proposal Changes (all use the same window; Shared is no longer fixed at 15 days). The activity log is read for 30 days and filtered in the browser. Files: SolLiveDashboard.jsx, erdDashboard.css.
 - 2026-12-10 (3): Fix — a Won/Lost saved on the tracker page did not reach the dashboard (listener only ran while the dashboard was open). auditLogger now keeps the last 30 days of CRUD saves in this browser (localStorage `ercrm.audit.recent.v1`, `recentSaves()`); the dashboard loads them on open and on window focus. Files: auditLogger.js, SolLiveDashboard.jsx.
+
+## 2026-12-18 — PO Tracker: one field per PO link
+- PO form: "PO Links" has a separate field per link (PO 1, PO 2 …) with Open, ✕ and "+ Add link". Pasting several links into one field spreads them out.
+- Still one `PO Link` Excel cell (joined with ", "). `splitLinks` no longer breaks a link that itself contains a comma / semicolon; new `joinLinks`.
+- Files: src/pages/POTracker.jsx, src/services/poApi.js. No manual setup.
