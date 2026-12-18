@@ -652,3 +652,21 @@
 - Replaces "Raise vendor request" on those steps. Vendor Services page unchanged (billing and payment stay there).
 - Files: components/ops/VendorPopup.jsx (new), OpsChecklistV2.jsx, opsSyncRules.js, test/opsSyncRules.test.js. Backup: backups/pre-vendor-popup-2026-12-19.tgz.
 - Manual: the status buttons need VendorServiceTable + Service Status (mapped in VENDOR_CRUD create + update).
+
+## 2026-12-19 — Admin Panel: Activity log tab
+- New tab (admin only): who did what, per tracker. Filters: Today / 7 / 30 days / custom, person, tracker, action, result, search; clickable counts; row opens old → new values; Excel export. Page views and data loads hidden by default.
+- Finance and BD are told apart from the Engagement / Solution stores by the page the change came from (Route).
+- Now logged (were not): Departments + other admin tables, and Ops Checklist v2 saves (crudPost). Log only, no notification emails. Not retroactive.
+- queryActivityLog() also sends category, user, logAction, result, hideReads. Solution dashboard call unchanged.
+- Files: components/admin/ActivityLogTab.jsx (new), services/activityLog.js (new), services/adminApi.js, services/auditLogger.js, pages/AdminPage.jsx, styles/admin.css, test/activityLog.test.js (new). Backup: backups/pre-activity-log-src-2026-12-19.tgz.
+- Manual pending: CRM Activity Log flow → query → Get items Filter Query must skip blank values and support hideReads.
+
+## 2026-12-19 — Admin Panel: user status, notifications, settings, announcements
+- User status tab: suspend, last day of access, Excel export right, note. Paused people see a "CRM access is paused" page, cannot save and get no tracker emails. Admin is never paused.
+- Settings tab: maintenance mode (view only; admin + picked people can save), Excel export switch, announcement banner switch, reminder / risk days, GST and TDS rates (apply to all calculated records).
+- Notifications tab: per tracker created / updated / deleted, send to, extra, never, include actor. Announcements tab: banners by everyone / department / people and dates.
+- Controls load at start and every 15 min while open; a table that cannot be read keeps its last values, else old behaviour. Limits are in the CRM screens only; flows do not check the caller yet.
+- Local test view: `npm run dev`, then /?as=<email>; /?as=off stops. Dev only, saving off.
+- New: services/accessState.js, accessApi.js, liveSettings.js, components/AccessGate.jsx, components/admin/ControlTabs.jsx, draftTable.jsx, styles/accessControls.css, test/accessState.test.js.
+- Changed: App, AdminPage, usePermissions, ExportButton, KpiListModal, ControlTower, adminApi, api, money, notifier. Backup: backups/pre-admin-controls-2026-12-19.tgz.
+- Manual pending: Admin CRUD flow TableName list must hold all 13 tables. Not used yet: Record Scope, Handover, Dropdown, FieldRule, Approval tables.

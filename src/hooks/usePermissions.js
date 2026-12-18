@@ -10,11 +10,15 @@
  * canRead(page)    → can view the page
  * canUpdate(page)  → can edit existing records
  * canDelete(page)  → can delete records
+ * canExport(page)  → can download that page to Excel (Edit access + Admin Panel export right)
+ * exportAllowed    → the person's export right on its own (dashboard lists)
  * crud             → raw { [page]: { create, read, update, delete } } map
  */
+import { useSyncExternalStore } from 'react';
 import { useMsal } from '@azure/msal-react';
 import { ADMIN_EMAIL, DEFAULT_ACCESS } from '../config/permissions.js';
 import { usePermissionsContext } from '../context/PermissionsContext.jsx';
+import { getAccess, isReadOnly, mayExport, subscribeAccess, viewAsEmail } from '../services/accessState.js';
 
 const PAGES = ['dashboard', 'bd', 'engagement', 'ops', 'finance', 'content-dev', 'solution', 'leads', 'vendors', 'founder', 'tasks', 'consultants', 'clients', 'po'];
 
@@ -28,9 +32,10 @@ function emptyCrud(readValue = false) {
 export function usePermissions() {
   const { accounts } = useMsal();
   const { permissions } = usePermissionsContext();
+  useSyncExternalStore(subscribeAccess, getAccess);      // re-render when the admin controls change
 
   const account = accounts[0];
-  const email = (
+  const email = viewAsEmail() || (
     account?.username ||
     account?.idTokenClaims?.preferred_username ||
     account?.idTokenClaims?.email ||
@@ -48,6 +53,8 @@ export function usePermissions() {
       canRead:   () => true,
       canUpdate: () => true,
       canDelete: () => true,
+      canExport: () => true,
+      exportAllowed: true,
       crud:      ALL_CRUD_TRUE,
     };
   }
@@ -64,11 +71,16 @@ export function usePermissions() {
       canRead:   () => DEFAULT_ACCESS,
       canUpdate: () => false,
       canDelete: () => false,
+      canExport: () => false,
+      exportAllowed: mayExport(email),
       crud:      emptyCrud(DEFAULT_ACCESS),
     };
   }
 
-  const c = (page, op) => !!userPerms.crud?.[page]?.[op];
+  const has = (page, op) => !!userPerms.crud?.[page]?.[op];
+  const readOnly = isReadOnly(email);                    // maintenance mode
+  const c = (page, op) => has(page, op) && (op === 'read' || !readOnly);
+  const exportAllowed = mayExport(email);
 
   return {
     email,
@@ -79,6 +91,9 @@ export function usePermissions() {
     canRead:   (page) => c(page, 'read'),
     canUpdate: (page) => c(page, 'update'),
     canDelete: (page) => c(page, 'delete'),
-    crud:      userPerms.crud || ALL_CRUD_FALSE,
+    canExport: (page) => has(page, 'update') && exportAllowed,
+    exportAllowed,
+    crud:      !readOnly ? (userPerms.crud || ALL_CRUD_FALSE)
+      : Object.fromEntries(PAGES.map(p => [p, { create: false, read: has(p, 'read'), update: false, delete: false }])),
   };
 }

@@ -8,6 +8,8 @@
  * Flow guide: project doc claude/flow-admin-crud-generic.md
  */
 import FLOW_URLS from '../config/powerAutomate';
+import { logEvent, normVal } from './auditLogger.js';
+import { writeBlock } from './accessState.js';
 
 /** Registry of admin tables: Excel table name + its unique key column. */
 export const ADMIN_TABLES = {
@@ -17,6 +19,8 @@ export const ADMIN_TABLES = {
   features:      { table: 'FeatureFlagTable',      key: 'FeatureKey' },
   notifications: { table: 'NotificationRuleTable', key: 'RuleID' },
   settings:      { table: 'SettingsTable',         key: 'Key' },
+  controls:      { table: 'UserControlTable',      key: 'Email' },
+  announcements: { table: 'AnnouncementTable',     key: 'AnnouncementID' },
 };
 
 export const isAdminCrudReady = () => String(FLOW_URLS.ADMIN_CRUD || '').startsWith('http');
@@ -29,9 +33,82 @@ const cfg = t => {
 
 const post = body => crudPost('ADMIN_CRUD', body);
 
+// ── Activity log (19 Dec 2026): every create / update / delete made through crudPost ──
+// PermissionsTable is skipped: PermissionsContext already logs each changed right.
+// Silent = logged only; these saves never sent notification emails and still do not.
+const AUDIT_FLOW = { ADMIN_CRUD: { Category: 'ADMIN', Module: 'permissions' }, OPS_V2_CRUD: { Category: 'CRUD', Module: 'ops' } };
+const AUDIT_WRITE = { create: 'CREATE', update: 'UPDATE', delete: 'DELETE' };
+const TABLE_LABEL = {
+  DepartmentTable: 'Department', DeptMemberTable: 'Department member', StepTable: 'Step library', EngagementTable: 'Engagement',
+  OpsTaskTable: 'Checklist task', ListTable: 'List value', TravelTable: 'Trip', UserControlTable: 'User control',
+  FieldRuleTable: 'Field rule', NotificationRuleTable: 'Notification rule', SettingsTable: 'Setting',
+  FeatureFlagTable: 'Feature flag', DropdownTable: 'Dropdown value', AnnouncementTable: 'Announcement',
+};
+const LABEL_COLS = ['Company', 'Client', 'Topic', 'Program', 'Traveller', 'Step', 'Department', 'Name', 'Email', 'List', 'Label', 'Feature Name', 'Tracker Name', 'Title', 'Value'];
+const lastRows = new Map();              // `${flow}|${table}` → rows of the last read (gives the "before" values)
+const plain = k => String(k).replace(/_x([0-9a-fA-F]{4})_/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+const same = (a, b) => normVal(a).toLowerCase() === normVal(b).toLowerCase();   // Excel TRUE = "true"
+
+function auditCrud(flowKey, body, data, startedAt, error) {
+  try {
+    const scope = AUDIT_FLOW[flowKey];
+    if (!scope || !body?.table) return;
+    const cacheKey = `${flowKey}|${body.table}`;
+    if (body.action === 'get') {
+      const list = Array.isArray(data) ? data : data?.value;
+      if (!error && Array.isArray(list)) lastRows.set(cacheKey, list.map(r => ({ ...r })));
+      return;
+    }
+    const Action = AUDIT_WRITE[body.action];
+    if (!Action || body.table === 'PermissionsTable') return;
+    const rows = lastRows.get(cacheKey) || [];
+    const row = body.row || {};
+    const at = body.keyColumn ? rows.findIndex(r => String(r[body.keyColumn] ?? '').trim() === String(body.keyValue).trim()) : -1;
+    const prev = at >= 0 ? rows[at] : null;
+    const shown = Object.fromEntries(Object.entries({ ...prev, ...row }).map(([k, v]) => [plain(k), v]));
+    const id = String(body.keyValue ?? Object.values(row)[0] ?? '');
+    const names = [...new Set(LABEL_COLS.map(c => String(shown[c] ?? '').trim()).filter(Boolean))].slice(0, 2);
+    const base = { ...scope, Action, RecordId: id, DurationMs: Math.round(performance.now() - startedAt),
+      RecordLabel: [TABLE_LABEL[body.table] || body.table, id, ...names].filter(Boolean).join(' · ') };
+    if (error) {
+      logEvent({ ...base, Result: 'FAILED', ErrorMessage: String(error?.message || error).slice(0, 2000) }, { silent: true });
+      return;
+    }
+    const OldValues = {}, NewValues = {};
+    if (Action === 'DELETE') {
+      for (const [k, v] of Object.entries(prev || {})) if (!k.startsWith('@odata') && k !== 'ItemInternalId' && normVal(v) !== '') OldValues[plain(k)] = v;
+    } else {
+      for (const [k, v] of Object.entries(row)) {
+        if (prev ? same(prev[k], v) : normVal(v) === '') continue;
+        NewValues[plain(k)] = v;
+        if (prev) OldValues[plain(k)] = prev[k] ?? '';
+      }
+    }
+    logEvent({ ...base, ChangedFields: Action === 'DELETE' ? '' : (Object.keys(NewValues).join(', ') || '(no change)'),
+      OldValues: Object.keys(OldValues).length ? OldValues : '', NewValues: Object.keys(NewValues).length ? NewValues : '' }, { silent: true });
+    if (Action === 'CREATE') lastRows.set(cacheKey, [...rows, { ...row }]);
+    else if (prev && Action === 'UPDATE') Object.assign(prev, row);
+    else if (prev) rows.splice(at, 1);
+  } catch { /* logging must never break a save */ }
+}
+
 /** Generic-CRUD caller shared by every workbook flow that uses the
  *  { action, table, keyColumn, keyValue, row } contract. */
-export async function crudPost(flowKey, body, timeoutMs = 90_000, retries = 1) {
+export async function crudPost(flowKey, body, timeoutMs, retries) {
+  const blocked = writeBlock(body?.action);            // suspended account or maintenance mode
+  if (blocked) throw new Error(blocked);
+  const startedAt = performance.now();
+  try {
+    const data = await crudPostRaw(flowKey, body, timeoutMs, retries);
+    auditCrud(flowKey, body, data, startedAt, null);
+    return data;
+  } catch (err) {
+    auditCrud(flowKey, body, null, startedAt, err);
+    throw err;
+  }
+}
+
+async function crudPostRaw(flowKey, body, timeoutMs = 90_000, retries = 1) {
   const url = String(FLOW_URLS[flowKey] || '');
   if (!url.startsWith('http')) throw new Error(`FLOW_NOT_CONFIGURED:${flowKey}`);
   for (let attempt = 0; ; attempt++) {

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Download } from 'lucide-react';
 import { downloadXlsx } from '../utils/exportExcel.js';
 import { logEvent } from '../services/auditLogger.js';
+import { usePermissions } from '../hooks/usePermissions.js';
 
 /* Click-through list for dashboard KPI cards and chart points.
    items: [{ name, sub, right, badge }] — or a function returning that array (built only when opened). */
@@ -54,6 +55,7 @@ const BADGE = s => /won|deliver|received|paid/i.test(s) ? ['#0AC44B', '#F0FFF4']
 export default function KpiListModal({ title, sub, items, onClose, how }) {
   const [q, setQ] = useState('');
   const nav = useNavigate();
+  const { exportAllowed } = usePermissions();
   const [sel, setSel] = useState(null);
   const lastTap = useRef({ n: null, t: 0 });
   const openItem = i => { if (!i?.go) return; onClose(); nav(i.go.path, { state: i.go.state }); };
@@ -76,10 +78,10 @@ export default function KpiListModal({ title, sub, items, onClose, how }) {
         <div style={{ padding: '20px 20px 12px' }}>
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
             <div style={{ flex: 1, fontSize: 18, fontWeight: 600, color: '#2D3047' }}>{title}</div>
-            <button onClick={download} disabled={!shown.length} title="Download this list as Excel"
+            {exportAllowed && <button onClick={download} disabled={!shown.length} title="Download this list as Excel"
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 32, padding: '0 12px', border: '1px solid #2D3047', borderRadius: 8, background: '#fff', color: '#2D3047', fontSize: 12, fontWeight: 600, cursor: shown.length ? 'pointer' : 'default', opacity: shown.length ? 1 : 0.5, whiteSpace: 'nowrap' }}>
               <Download size={16} strokeWidth={1.75} /> Excel
-            </button>
+            </button>}
           </div>
           <div style={{ fontSize: 12, color: '#6B7280', marginTop: 4 }}>{list.length} item{list.length === 1 ? '' : 's'}{sub ? ` · ${sub}` : ''}{list.some(i => i.go) ? ' · double-tap a row to edit it' : ''}</div>
           {how && <div style={{ marginTop: 10, background: '#F4F7FA', border: '1px solid #E5E9F0', borderLeft: '3px solid #00808C', borderRadius: 8, padding: '8px 12px', fontSize: 12.5, color: '#374151', lineHeight: 1.45 }}><b style={{ color: '#0D1B35' }}>How this is calculated: </b>{how}</div>}

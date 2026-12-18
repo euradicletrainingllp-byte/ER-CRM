@@ -23,6 +23,7 @@
 import FLOW_URLS from '../config/powerAutomate.js';
 import { ADMIN_EMAIL } from '../config/permissions.js';
 import { onAuditEvent, normVal } from './auditLogger.js';
+import { departmentHeadOf, notifyRule, statusOf } from './accessState.js';
 
 // ── Switches ─────────────────────────────────────────────────────────────────
 export const NOTIFY_OPTIONS = {
@@ -81,15 +82,24 @@ export function setNotifyDirectory(perms) {
   if (perms && typeof perms === 'object') directory = perms;
 }
 
+/** Actions that send an email: Admin Panel → Notifications, else the default above. */
+const actionsFor = tracker => notifyRule(tracker)?.actions || NOTIFY_OPTIONS.actions;
+
 export function recipientsFor(tracker, actorEmail = '') {
   const out = new Set();
-  for (const [email, cfg] of Object.entries(directory)) {
-    if (cfg?.crud?.[tracker]?.read) out.add(email.toLowerCase().trim());
-  }
-  if (ADMIN_EMAIL) out.add(ADMIN_EMAIL.toLowerCase());
+  const rule = notifyRule(tracker);
   const me = String(actorEmail || '').toLowerCase().trim();
-  if (!NOTIFY_OPTIONS.includeActor && me) out.delete(me);
-  return [...out].filter(e => e.includes('@'));
+  if (rule?.mode === 'department head') out.add(departmentHeadOf(me) || ADMIN_EMAIL.toLowerCase());
+  else if (rule?.mode !== 'only listed') {
+    for (const [email, cfg] of Object.entries(directory)) {
+      if (cfg?.crud?.[tracker]?.read) out.add(email.toLowerCase().trim());
+    }
+    if (ADMIN_EMAIL) out.add(ADMIN_EMAIL.toLowerCase());
+  }
+  if (!(rule ? rule.includeActor : NOTIFY_OPTIONS.includeActor) && me) out.delete(me);
+  rule?.extra.forEach(e => out.add(e));
+  rule?.excluded.forEach(e => out.delete(e));
+  return [...out].filter(e => e.includes('@') && statusOf(e) === 'active');   // paused accounts get no emails
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -134,7 +144,7 @@ function addChange(ev) {
 
   // Updates are emailed only when switched on — except an edit to a record created moments
   // ago in this same batch, which just refreshes the values shown in the "created" email.
-  if (ev.Action === 'UPDATE' && !NOTIFY_OPTIONS.actions.includes('UPDATE') && prev?.action !== 'CREATE') {
+  if (ev.Action === 'UPDATE' && !actionsFor(tracker).includes('UPDATE') && prev?.action !== 'CREATE') {
     if (!buf.records.size) buffers.delete(bufKey);
     return;
   }
@@ -319,7 +329,7 @@ onAuditEvent(ev => {
     if (ev.Category !== 'CRUD') return;                       // renumber / auth / page views
     if (!VERB[ev.Action]) return;                             // READ etc.
     // UPDATE goes through to addChange only so it can refresh a pending "created" email
-    if (ev.Action !== 'UPDATE' && !NOTIFY_OPTIONS.actions.includes(ev.Action)) return;
+    if (ev.Action !== 'UPDATE' && !actionsFor(trackerFor(ev.Module, ev.Route)).includes(ev.Action)) return;
     if (ev.Result && ev.Result !== 'SUCCESS') return;         // failed saves
     if (ev.Action === 'UPDATE' && ev.ChangedFields === '(no change)') return;
     addChange(ev);

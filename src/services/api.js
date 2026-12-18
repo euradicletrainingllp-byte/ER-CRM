@@ -6,6 +6,7 @@
 import FLOW_URLS from '../config/powerAutomate.js';
 import { canonicalCategory } from '../config/devCategories.js';
 import { logEvent, withAuditContext, normKey, normVal, AUDIT_OPTIONS } from './auditLogger.js';
+import { writeBlock } from './accessState.js';
 
 // ─── Activity log hook ───────────────────────────────────────────────────────
 // Every tracker read/write goes through callFlow(), so this is the single place
@@ -132,6 +133,8 @@ function auditRecord(flowKey, body, data, startedAt, error) {
 
 // ─── Core caller ─────────────────────────────────────────────────────────────
 async function callFlow(flowKey, body = {}) {
+  const blocked = writeBlock(body?.action);            // suspended account or maintenance mode
+  if (blocked) throw new Error(blocked);
   const startedAt = performance.now();
   try {
     const result = await callFlowRaw(flowKey, body);

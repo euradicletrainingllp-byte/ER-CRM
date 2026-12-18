@@ -17,9 +17,11 @@ import { useState, useEffect, useMemo } from 'react';
 import {
   ShieldCheck, Search, UserPlus, Users, Save, Undo2, CheckCircle2, AlertTriangle, LayoutDashboard, Compass, Magnet, Target,
   Lightbulb, Building2, CalendarDays, ClipboardCheck, BookOpen, ListChecks, UserCheck, Wallet, Receipt, Copy, Trash2, Grid3x3,
-  Settings2, Info, RefreshCw, X, Lock, Building,
+  Settings2, Info, RefreshCw, X, Lock, Building, History, UserX, Bell, SlidersHorizontal, Megaphone,
 } from 'lucide-react';
 import DepartmentsTab from '../components/admin/DepartmentsTab.jsx';
+import ActivityLogTab from '../components/admin/ActivityLogTab.jsx';
+import { UserStatusTab, NotificationsTab, SettingsTab, AnnouncementsTab } from '../components/admin/ControlTabs.jsx';
 import { usePermissions } from '../hooks/usePermissions.js';
 import { ADMIN_EMAIL } from '../config/permissions.js';
 import { usePermissionsContext } from '../context/PermissionsContext.jsx';
@@ -156,7 +158,9 @@ export default function AdminPage() {
   const [users, setUsers] = useState(() => permsToUsers(permissions));
   const [base, setBase] = useState(() => permsToUsers(permissions));       // last saved state
   const [selected, setSelected] = useState(null);
-  const [tab, setTab] = useState('people');
+  const [tab, setTabNow] = useState('people');
+  const [tabDirty, setTabDirty] = useState(false);                         // unsaved edits inside a control tab
+  const setTab = k => { if (k !== tab && tabDirty && !window.confirm('Leave this tab? Unsaved changes will be lost.')) return; setTabNow(k); };
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState(null);                              // { ok, text, issues? }
@@ -288,14 +292,14 @@ export default function AdminPage() {
             <p>Who can see and change each tracker. Changes are saved together to the Admin Panel workbook (PermissionsTable).</p>
           </div>
         </div>
-        <div className="ad-head-r">
+        {(dirty || ['people', 'matrix', 'setup'].includes(tab)) && <div className="ad-head-r">
           {saving ? <span className="ad-status saving"><RefreshCw size={13} className="ad-spin" />Saving and checking…</span>
             : dirty ? <span className="ad-status dirty">{changed.count} unsaved change{changed.count === 1 ? '' : 's'}</span>
               : <span className="ad-status ok"><CheckCircle2 size={13} />All saved</span>}
           <button type="button" className="btn btn-outline btn-sm ad-ib" onClick={reload} disabled={saving || reloading} title="Reload from Excel"><RefreshCw size={13} className={reloading ? 'ad-spin' : ''} />Reload</button>
           <button type="button" className="btn btn-outline btn-sm ad-ib" onClick={discard} disabled={!dirty || saving}><Undo2 size={13} />Discard</button>
           <button type="button" className="btn btn-cta btn-sm ad-ib" onClick={save} disabled={!dirty || saving}><Save size={13} />Save changes</button>
-        </div>
+        </div>}
       </div>
 
       {result && (
@@ -323,7 +327,7 @@ export default function AdminPage() {
       </div>
 
       <div className="lv-tabs ad-tabs">
-        {[['people', 'By person', Users], ['matrix', 'Access matrix', Grid3x3], ['departments', 'Departments', Building], ['setup', 'Excel setup', Settings2]].map(([k, l, I]) => (
+        {[['people', 'By person', Users], ['matrix', 'Access matrix', Grid3x3], ['status', 'User status', UserX], ['departments', 'Departments', Building], ['notify', 'Notifications', Bell], ['settings', 'Settings', SlidersHorizontal], ['announce', 'Announcements', Megaphone], ['activity', 'Activity log', History], ['setup', 'Excel setup', Settings2]].map(([k, l, I]) => (
           <button key={k} type="button" className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><I size={13} />{l}</button>
         ))}
       </div>
@@ -470,6 +474,15 @@ export default function AdminPage() {
 
       {/* ── Departments ── */}
       {tab === 'departments' && <DepartmentsTab users={users} />}
+
+      {/* ── Controls (UserControl, NotificationRule, Settings, FeatureFlag and Announcement tables) ── */}
+      {tab === 'status' && <UserStatusTab users={users} onDirty={setTabDirty} />}
+      {tab === 'notify' && <NotificationsTab users={users} onDirty={setTabDirty} />}
+      {tab === 'settings' && <SettingsTab users={users} onDirty={setTabDirty} />}
+      {tab === 'announce' && <AnnouncementsTab users={users} onDirty={setTabDirty} />}
+
+      {/* ── Activity log ── */}
+      {tab === 'activity' && <ActivityLogTab users={users} />}
 
       {/* ── Excel setup ── */}
       {tab === 'setup' && (

@@ -20,35 +20,36 @@ const fmtD = (v, year = true) => { const m = txt(v).match(/^(\d{4})-(\d{2})-(\d{
 const n2 = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 /* [icon, title, page that must be readable, source, [[queue, label, tone, how]]] */
-const AREAS = [
+const buildAreas = () => [      // a function: the day counts come from Admin Panel → Settings
   [ShieldCheck, 'Empanelment & compliance', 'clients', 'Client Directory', [
     ['empPending', 'Pending with client or procurement', 'warn', 'Empanelment Status = Pending.'],
-    ['empExpiring', `Expired or expiring in ${RULES.empanelWarnDays} days`, 'bad', 'Empanelment Status = Expired, or Valid Until falls in the next 60 days (or has passed).'],
-    ['rates', 'Rate agreement to renew', 'warn', 'Contract End Date within 60 days, or already passed and not marked Expired / Not required.']]],
+    ['empExpiring', `Expired or expiring in ${RULES.empanelWarnDays} days`, 'bad', `Empanelment Status = Expired, or Valid Until falls in the next ${RULES.empanelWarnDays} days (or has passed).`],
+    ['rates', 'Rate agreement to renew', 'warn', `Contract End Date within ${RULES.contractWarnDays} days, or already passed and not marked Expired / Not required.`]]],
   [FileText, 'Proposals & commercials', 'bd', 'BD Tracker', [
     ['open', 'In process', '', 'Latest version of every In Process proposal.'],
-    ['noReply', `No client reply for ${RULES.noReplyDays}+ days`, 'bad', 'In Process proposals submitted to the client 30 or more days ago.'],
+    ['noReply', `No client reply for ${RULES.noReplyDays}+ days`, 'bad', `In Process proposals submitted to the client ${RULES.noReplyDays} or more days ago.`],
     ['won', 'Won this FY', '', 'Latest version, Won, dated in this FY.'], ['lost', 'Lost this FY', '', 'Latest version, Lost, dated in this FY.']]],
   [ReceiptText, 'Purchase orders', 'po', 'PO Tracker, Engagement Calendar', [
     ['poAwaited', 'PO awaited', 'bad', "This FY's sessions with a price, not linked to a PO in the PO Tracker, and Contract Status Pending or blank."],
     ['poBalance', 'POs with balance left to schedule', '', 'Open POs whose value is more than their linked sessions.'],
-    ['poExpiring', `Expiring in ${RULES.poExpiryDays} days`, 'warn', 'Active POs with Valid To in the next 30 days.']]],
+    ['poExpiring', `Expiring in ${RULES.poExpiryDays} days`, 'warn', `Active POs with Valid To in the next ${RULES.poExpiryDays} days.`]]],
   [CalendarDays, 'Programs & delivery', 'engagement', 'Engagement Calendar, BD Tracker', [
     ['datesPending', 'Won, dates pending', 'warn', 'Won proposals with no session in the Engagement Calendar (matched by Proposal Link, else by program topic).'],
-    ['sessions', `Sessions in next ${RULES.sessionsAheadDays} days`, '', 'Scheduled and tentative sessions starting in the next 14 days.'],
+    ['sessions', `Sessions in next ${RULES.sessionsAheadDays} days`, '', `Scheduled and tentative sessions starting in the next ${RULES.sessionsAheadDays} days.`],
     ['issues', 'Open issues', 'bad', 'Clients with text in Open Issue.']]],
   [Wallet, 'Invoicing & collections', 'finance', 'Finance Tracker', [
     ['toInvoice', 'Session over, invoice not raised', 'warn', 'Finance stage To Invoice or Invoice Overdue.'],
     ['overdue', 'Overdue payments', 'bad', 'Invoices unpaid more than 30 days after the invoice date.'],
     ['invIssue', 'Invoice queries open', 'warn', 'Clients with text in Invoice Issue.']]],
   [Users, 'Relationships & meetings', 'clients', 'Client Directory', [
-    ['followUps', 'Follow-ups due this week', '', 'Next Follow-up Date in the next 7 days, or overdue.'],
-    ['noContact', `No contact for ${RULES.noContactDays}+ days`, 'bad', 'Existing clients whose last interaction or session is 60+ days old, or not recorded.'],
+    ['followUps', `Follow-ups due in ${RULES.followUpDays} days`, '', `Next Follow-up Date in the next ${RULES.followUpDays} days, or overdue.`],
+    ['noContact', `No contact for ${RULES.noContactDays}+ days`, 'bad', `Existing clients whose last interaction or session is ${RULES.noContactDays}+ days old, or not recorded.`],
     ['risk', 'Accounts at risk', 'bad', 'Relationship Health = Red.']]],
 ];
 
 export function ControlTower({ clients, total, kidsOf, w, showMoney, canSee, filtered, onViewLog, onOpenClient, unlinked }) {
   const t = useMemo(() => buildControlTower({ clients, kidsOf, index: w.index, ecRows: w.world?.rows.ec || [], showMoney }), [clients, kidsOf, w.index, w.world, showMoney]);
+  const AREAS = useMemo(buildAreas, []);
   const [list, setList] = useState(null);
   const can = page => page === 'clients' || (page === 'finance' ? showMoney : canSee(page));
   const ready = !!w.index, wait = page => !ready && page !== 'clients';
@@ -95,7 +96,7 @@ export function ControlTower({ clients, total, kidsOf, w, showMoney, canSee, fil
 /** Rows for the Control Tower Excel export: one line per item in the work areas. */
 export function towerRows(args, can) {
   const t = buildControlTower(args);
-  return AREAS.filter(a => can(a[2])).flatMap(([, title, , , rows]) => rows.flatMap(([k, label]) => t.q(k).map(i => ({ area: title, item: label, client: i.client, name: i.name, detail: i.sub, status: i.badge || '', value: i.right ?? '' }))));
+  return buildAreas().filter(a => can(a[2])).flatMap(([, title, , , rows]) => rows.flatMap(([k, label]) => t.q(k).map(i => ({ area: title, item: label, client: i.client, name: i.name, detail: i.sub, status: i.badge || '', value: i.right ?? '' }))));
 }
 export const TOWER_COLS = [['area', 'Area'], ['item', 'Item'], ['client', 'Client'], ['name', 'Record'], ['detail', 'Details'], ['status', 'Status'], ['value', 'Value']].map(([key, label]) => ({ key, label }));
 

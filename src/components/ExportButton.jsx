@@ -5,7 +5,8 @@ import { logEvent } from '../services/auditLogger.js';
 
 /**
  * ExportButton — downloads the rows currently shown (filters + search applied) as .xlsx.
- * Only visible to users with Edit (Update) access on that page. Admins always see it.
+ * Only visible to users with Edit (Update) access on that page and the Excel export right
+ * (Admin Panel → User status / Settings). Admins always see it.
  *
  * Props:
  *   page      — permission key ('bd', 'solution', 'engagement', 'ops', 'content-dev')
@@ -14,8 +15,8 @@ import { logEvent } from '../services/auditLogger.js';
  *   rows      — rows to export (pass a function to build them lazily)
  */
 export default function ExportButton({ page, filename, sheetName, columns, rows, disabled, style }) {
-  const { canUpdate } = usePermissions();
-  if (!canUpdate(page)) return null;
+  const { canExport } = usePermissions();
+  if (!canExport(page)) return null;
 
   function handleExport() {
     try {

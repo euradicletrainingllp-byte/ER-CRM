@@ -62,8 +62,10 @@ export const money = v => readMoney(v).value;
  *  TDS  = 10% of Price (INR)       — deducted by the client at payment
  *  Amount to be received = Price + GST − TDS   (Travel, Stay & Misc is billed on top)
  */
-export const GST_RATE = 0.18;
-export const TDS_RATE = 0.10;
+export let GST_RATE = 0.18;
+export let TDS_RATE = 0.10;
+/** Rates from Admin Panel → Settings (liveSettings.js); importers see the new value. */
+export function setTaxRates({ gst, tds } = {}) { if (gst != null) GST_RATE = gst; if (tds != null) TDS_RATE = tds; }
 const r2 = n => Math.round(n * 100) / 100;
 // Travel-only invoices (Price 0) keep the GST typed in Excel (GST charged on the travel)
 // GST typed as 0 = client billed without GST (e.g. Ford, DBS); blank = 18% of Price

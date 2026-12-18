@@ -151,8 +151,9 @@ function schedule(ms) {
 /**
  * Record one event. Only Category and Action are required.
  * Example: logEvent({ Category: 'AUTH', Action: 'LOGOUT', Module: 'auth' })
+ * silent: true = write to the log only, do not tell listeners (no notification emails).
  */
-export function logEvent(e = {}) {
+export function logEvent(e = {}, { silent = false } = {}) {
   try {
     if (!FLOW_URLS.AUDIT_LOG && !_listeners.size) return;
     const now = new Date();
@@ -200,9 +201,9 @@ export function logEvent(e = {}) {
         ? s.slice(0, (NOTE_FIELDS.has(k) ? NOTE_MAX : TEXT_MAX) - 1) + '…'
         : s;
     }
-    if (row.Category === 'CRUD' && /^(CREATE|UPDATE|DELETE)$/.test(row.Action)) keepRecent(row);
+    if (!silent && row.Category === 'CRUD' && /^(CREATE|UPDATE|DELETE)$/.test(row.Action)) keepRecent(row);
     // Listeners (e.g. email notifications) see every event, logging on or off
-    for (const fn of _listeners) { try { fn(row); } catch { /* ignore */ } }
+    if (!silent) for (const fn of _listeners) { try { fn(row); } catch { /* ignore */ } }
     if (!FLOW_URLS.AUDIT_LOG) return;
     queue.push(row);
     if (queue.length >= 20) flush(); else schedule(FLUSH_MS);
@@ -295,14 +296,14 @@ export function normVal(v) {
  * Flow "CRM Activity Log" → Switch case `query` → Get items → Response 200 with a JSON array.
  * Returns { ok:false } when the flow has no query branch yet; never throws.
  */
-export async function queryActivityLog({ days = 7, module = '' } = {}) {
+export async function queryActivityLog({ days = 7, module = '', category = 'CRUD', from: f, to: t, user: who = '', logAction = '', result = '', hideReads = false } = {}) {
   const url = FLOW_URLS.AUDIT_LOG;
   if (!url) return { ok: false, rows: [] };
-  const to = new Date(), from = new Date(to.getTime() - days * 864e5);
+  const to = t ? new Date(t) : new Date(), from = f ? new Date(f) : new Date(to.getTime() - days * 864e5);
   try {
     const res = await fetch(url, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'query', from: from.toISOString(), to: to.toISOString(), module, category: 'CRUD' }),
+      body: JSON.stringify({ action: 'query', from: from.toISOString(), to: to.toISOString(), module, category, user: who, logAction, result, hideReads }),
     });
     if (!res.ok) return { ok: false, rows: [] };
     const data = await res.json().catch(() => null);

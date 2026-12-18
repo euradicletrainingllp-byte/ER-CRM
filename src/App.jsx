@@ -25,6 +25,7 @@ import SolutionTracker        from './pages/SolutionTracker.jsx';
 import AdminPage             from './pages/AdminPage.jsx';
 import NoAccessPage       from './pages/NoAccessPage.jsx';
 import { PermissionsProvider } from './context/PermissionsContext.jsx';
+import { AccessGate, AccessBanners } from './components/AccessGate.jsx';
 import { usePermissions } from './hooks/usePermissions.js';
 import { logEvent, setAuditUser, firstTimeThisSession, AUDIT_OPTIONS } from './services/auditLogger.js';
 import './styles/index.css';
@@ -108,6 +109,7 @@ function Shell() {
         <TopBar path={location.pathname} lastRefreshed={lastRefreshed} loading={loading} />
         <main className={`page-content${['/', '/founder'].includes(location.pathname) ? ' is-dash' : ''}`}>
           <MobilePanelBar path={location.pathname} />
+          <AccessBanners />
           <Routes>
             <Route path="/" element={
               <PermissionRoute page="dashboard">
@@ -199,9 +201,11 @@ export default function App() {
         <AuthGuard>
           <PermissionsProvider>
             {/* Platform Tour: welcome screen + guided spotlight tour, shaped by each person's access */}
-            <TourProvider>
-              <Shell />
-            </TourProvider>
+            <AccessGate>
+              <TourProvider>
+                <Shell />
+              </TourProvider>
+            </AccessGate>
           </PermissionsProvider>
         </AuthGuard>
       </BrowserRouter>
