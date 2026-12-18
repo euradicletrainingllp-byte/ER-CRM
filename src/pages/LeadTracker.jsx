@@ -21,8 +21,10 @@ import { pendingItems, LEAD_RULES } from '../config/pendingFields.js';
 import {
   LEAD_SOURCES, LEAD_STATUSES, LEAD_CLOSED, LEAD_PRIORITIES, LEAD_ACTION_TYPES, LEAD_FOLLOWUP_DEFAULT_DAYS, leadIsOpen,
 } from '../config/leadVendorOptions.js';
-import { ClientPicker, ContactPicker, TeamPicker, useDirectory, ensureClientInDirectory, needsContactSave, saveTypedContact } from '../components/pickers/index.jsx';
-import { findClient, fillNonEmpty, isNotAClient } from '../services/directoryCache.js';
+import { ClientPicker, ContactPicker, TeamPicker, IndustryField, useDirectory, ensureClientInDirectory, needsContactSave, saveTypedContact } from '../components/pickers/index.jsx';
+import { findClient, fillNonEmpty, isNotAClient, nearDuplicates, clientIndustry } from '../services/directoryCache.js';
+import { CategoryMultiSelect } from '../components/CategoryPicker.jsx';
+import { INDUSTRIES } from '../config/clientOptions.js';
 import '../styles/leadsVendors.css';
 
 /* ─── Helpers ─── */
@@ -79,12 +81,16 @@ function LeadModal({ initial, onSave, onClose, saving, names, me }) {
   const isEdit = !!initial;
   const [f, setF] = useState(() => (isEdit ? { ...EMPTY, ...initial } : { ...EMPTY, dateReceived: todayIso(), owner: me, createdBy: me }));
   const set = (k, v) => setF(x => ({ ...x, [k]: v }));
-  const valid = f.company.trim() && f.source;
-  // Client Directory: a new company is added only when "Add to Client Directory" is ticked (leads are mostly prospects)
+  // Client Directory: every lead's company is added as a Prospect. Industry is asked only for a new company;
+  // an existing client's Industry is changed only in the Client Directory.
   const dir = useDirectory();
-  const [addToDir, setAddToDir] = useState(false);
+  const [industry, setIndustry] = useState('');
+  const [notDupe, setNotDupe] = useState('');
   const [saveContact, setSaveContact] = useState(true);
   const inDir = !!findClient(f.company, dir) || isNotAClient(f.company);
+  const isNewClient = !!f.company.trim() && dir.ready.clients && !inDir;
+  const dupes = isNewClient && notDupe !== f.company.trim() ? nearDuplicates(f.company, dir) : [];
+  const valid = f.company.trim() && f.source && !dupes.length && (!isNewClient || industry);
   const showSaveContact = inDir && needsContactSave(f.company, f.contactName, f.email);
   const fillContact = p => setF(x => fillNonEmpty(x, { designation: p.designation, email: p.email, phone: p.mobile || p.altPhone }));
   return (
@@ -105,10 +111,20 @@ function LeadModal({ initial, onSave, onClose, saving, names, me }) {
         <div className="form-grid">
           <Field label="Company *">
             <ClientPicker value={f.company} onChange={v => set('company', v)} allowAdd={false} />
-            {f.company.trim() && !inDir && dir.ready.clients && (
-              <label className="ep-tick"><input type="checkbox" checked={addToDir} onChange={e => setAddToDir(e.target.checked)} />
-                Add to Client Directory as a prospect (otherwise added when the lead moves to BD)</label>
+            {isNewClient && !dupes.length && <div className="ep-note" style={{ margin: '4px 0 0' }}>New client — added to the Client Directory as a Prospect.</div>}
+            {dupes.length > 0 && (
+              <div className="ep-warn" style={{ margin: '6px 0 0' }}>Did you mean one of these?
+                <div className="ep-warn-list">
+                  {dupes.map(c => <button type="button" key={c.clientId || c.name} className="ep-use" onClick={() => set('company', c.name)}>Use {c.name}</button>)}
+                  <button type="button" className="ep-use" onClick={() => setNotDupe(f.company.trim())}>No, it's a new client</button>
+                </div>
+              </div>
             )}
+          </Field>
+          <Field label={isNewClient ? 'Industry *' : 'Industry'}>
+            {isNewClient
+              ? <Select value={industry} options={INDUSTRIES} onChange={setIndustry} />
+              : <IndustryField client={f.company} />}
           </Field>
           <Field label="Contact Person">
             <ContactPicker client={f.company} value={f.contactName} onChange={v => set('contactName', v)} onPick={fillContact} />
@@ -122,7 +138,7 @@ function LeadModal({ initial, onSave, onClose, saving, names, me }) {
           <Field label="Phone"><input className="form-input" value={f.phone} onChange={e => set('phone', e.target.value)} /></Field>
           <Field label="Estimated Value (₹)"><input className="form-input" inputMode="decimal" value={f.estValue} onChange={e => set('estValue', e.target.value.replace(/[^0-9.]/g, ''))} /></Field>
           <Field label="Requirement" full><textarea className="form-input" rows={2} value={f.requirement} onChange={e => set('requirement', e.target.value)} placeholder="What the client is looking for" /></Field>
-          <Field label="Program Interest"><input className="form-input" value={f.programInterest} onChange={e => set('programInterest', e.target.value)} placeholder="e.g. Leadership, Negotiation" /></Field>
+          <Field label="Program Interest (select all that apply)" full><CategoryMultiSelect value={f.programInterest} onChange={v => set('programInterest', v)} /></Field>
         </div>
 
         <div className="lv-form-section">Ownership &amp; status</div>
@@ -135,9 +151,9 @@ function LeadModal({ initial, onSave, onClose, saving, names, me }) {
         </div>
 
         <div style={{ display: 'flex', gap: 10, marginTop: 20 }}>
-          <button className="btn btn-cta" disabled={!valid || saving} onClick={() => onSave(f, { addToDir: !inDir && addToDir, saveContact: showSaveContact && saveContact })}>{saving ? 'Saving…' : isEdit ? 'Update Lead' : 'Save Lead'}</button>
+          <button className="btn btn-cta" disabled={!valid || saving} onClick={() => onSave(f, { addToDir: !inDir, industry, saveContact: showSaveContact && saveContact })}>{saving ? 'Saving…' : isEdit ? 'Update Lead' : 'Save Lead'}</button>
           <button className="btn btn-outline" onClick={onClose}>Cancel</button>
-          {!valid && <span className="lv-req">* Company and Lead Source are required</span>}
+          {!valid && <span className="lv-req">{dupes.length ? '* Confirm the company name above' : isNewClient && f.source && !industry ? '* Industry is required for a new client' : '* Company and Lead Source are required'}</span>}
         </div>
       </div>
     </div>
@@ -212,6 +228,7 @@ function LeadPanel({ lead, canEdit, names, me, onEdit, onDelete, onLogAction, on
           <Info k="estValue" label="Estimated value">{lead.estValue !== '' && inr(lead.estValue)}</Info>
           <div className="lv-info-full" data-pf="requirement"><dt>Requirement</dt><dd>{lead.requirement || '—'}</dd></div>
           <Info k="programInterest" label="Program interest">{lead.programInterest}</Info>
+          <Info k="industry" label="Industry">{clientIndustry(lead.company)}</Info>
           <Info k="owner" label="Lead owner">{lead.owner}</Info>
           {(onAddToBd || lead.proposalId) && (
             <div className="lv-info-full">
@@ -315,7 +332,7 @@ export default function LeadTracker({ onRefreshed }) {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
 
-  const showToast = m => { setToast(m); setTimeout(() => setToast(''), String(m).startsWith('❌') ? 9000 : 3000); };
+  const showToast = m => { setToast(m); setTimeout(() => setToast(''), /^[❌⚠]/u.test(String(m)) ? 9000 : 3000); };
   const load = async () => {
     if (!peekList('leads')) setLoading(true);
     setRefreshing(true); setError(null);
@@ -370,7 +387,7 @@ export default function LeadTracker({ onRefreshed }) {
       setModal(null);
       // Client Directory (after the lead is saved; a failure here never undoes the lead)
       const notes = [];
-      if (dirOpts.addToDir) notes.push((await ensureClientInDirectory(lead.company, me, { note: `Added from lead (Lead Tracker)` })).msg);
+      if (dirOpts.addToDir) notes.push((await ensureClientInDirectory(lead.company, me, { industry: dirOpts.industry, note: `Added from lead (Lead Tracker)` })).msg);
       if (dirOpts.saveContact) notes.push(await saveTypedContact({ client: lead.company, fullName: lead.contactName, designation: lead.designation, email: lead.email, mobile: lead.phone }, me));
       const msg = notes.filter(Boolean).join(' · ');
       if (msg) showToast((/not added/.test(msg) ? '⚠ ' : '✓ ') + msg);
@@ -435,9 +452,9 @@ export default function LeadTracker({ onRefreshed }) {
         <button className="btn btn-outline btn-sm" onClick={load} disabled={refreshing}>{refreshing ? '⟳' : '↺'}</button>
         <ExportButton page="leads" filename="Lead Tracker" sheetName="Leads" rows={() => filtered}
           columns={[['Lead ID', 'leadId'], ['Date Received', 'dateReceived'], ['Lead Source', 'source'], ['Source Detail', 'sourceDetail'], ['Shared By', 'sharedBy'],
-            ['Company', 'company'], ['Contact Person', 'contactName'], ['Designation', 'designation'], ['Email', 'email'], ['Phone', 'phone'], ['Requirement', 'requirement'],
+            ['Company', 'company'], ['Industry', l => clientIndustry(l.company) || ''], ['Contact Person', 'contactName'], ['Designation', 'designation'], ['Email', 'email'], ['Phone', 'phone'], ['Requirement', 'requirement'],
             ['Program Interest', 'programInterest'], ['Lead Owner', 'owner'], ['Status', 'status'], ['Priority', 'priority'], ['Next Follow-up', 'nextFollowUp'],
-            ['Estimated Value', 'estValue'], ['BD Proposal ID', 'proposalId']].map(([label, key]) => ({ label, key }))
+            ['Estimated Value', 'estValue'], ['BD Proposal ID', 'proposalId']].map(([label, key]) => (typeof key === 'function' ? { label, get: key } : { label, key }))
             .concat([{ label: 'Actions', get: l => (l.actions || []).map(a => `${fmtAt(a.at)} · ${a.by} · ${a.type} · ${a.status}: ${a.comment}`).join('\n') }, { label: 'Comments', key: 'comments' }])} />
         {canCreate('leads') && <button className="btn btn-primary btn-sm" onClick={() => setModal('add')}>+ Add Lead</button>}
       </div>

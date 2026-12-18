@@ -589,3 +589,18 @@
 - `ecSerial` (api.js) finds the column however it is spelled (S No, SNo, S.No., Sr No, Sl No, Serial Number). No more fallback to the row position; shows "—" when Excel sends none.
 - List rows are matched by Index internally (`rowKey`), S No is display only.
 - Files: src/services/api.js, src/pages/EngagementCalendar.jsx. No manual setup if ENGAGEMENT_CRUD "get" returns the column.
+
+## 2026-12-18 — Industry from the Client Directory · fixed Development Categories
+- Lead form: tick-box removed, every new company joins the Client Directory as a Prospect; Industry required for a new company ("Did you mean" check first). Existing client's Industry is read-only.
+- Industry / Sector everywhere = Client Directory (changed only there): BD, Solution, Engagement Calendar (Sector), Finance, PO, Vendor, CDT + Ops exports, dashboards. EC Excel Sector is refreshed when a row is saved; clients without an Industry keep the old cell.
+- FinTech added to Industries; GCC stays Organisation Type.
+- Program Interest = multi-select, Development Category = fixed list + "+ Add new" (near-duplicates blocked). Old typos read as the standard name. Lead → BD leaves Program Topic blank; categories go to BD Comments and are offered on the first solution item.
+- Fix: Solution → "Add to Engagement Calendar" put Development Category into Sector.
+- Files: config/devCategories.js, services/categoriesApi.js, components/CategoryPicker.jsx (new); directoryCache.js, pickers/index.jsx, proposalData.js, ExcelFilter.jsx, tracker pages.
+- Manual: Client_Directory.xlsx → CategoryTable (Category ID, Category, Added By, Added On); CLIENTS_CRUD Key map: "CategoryTable":"Category ID".
+
+## 2026-12-18 — Sales dashboard: Sales Forecast (this FY + next 3)
+- This FY = Revenue + Order Book balance (open POs) + Open Proposals × 34% + last-year gap. Gap = max(0, last year's quarter − already dated) for Jan–Mar and any other quarter still to come, so dated sessions are not counted twice.
+- Later FYs = previous forecast × (1 + average yearly growth over the last 3 FYs), never below sessions already dated.
+- Step chart with FY target, Sales by FY chart, factor table, warning for sessions not linked to an open PO. Win rate / years: WIN_RATE, YEARS_AHEAD in services/salesForecast.js.
+- Files: services/salesForecast.js, components/SalesForecast.jsx, test/salesForecast.test.js (new); SalesLiveDashboard.jsx. No manual setup.

@@ -103,6 +103,15 @@ export function findClient(name, d = snap) {
   const alias = ALIAS.get(k);
   return alias ? d.byKey.get(nameKey(alias)) || null : null;
 }
+/**
+ * Industry of a client — the Client Directory is the only place it is kept or changed.
+ * '' = client not in the directory, or its Industry is blank · undefined = directory not loaded yet.
+ */
+export const clientIndustry = (name, d = snap) => (d.ready.clients ? txt(findClient(name, d)?.industry) : undefined);
+/** Industry shown as "Sector" on an engagement (the stored cell only while the directory is not loaded). */
+export const sectorOf = (e, d = snap) => clientIndustry(e?.company, d) ?? txt(e?.sector);
+/** Sector written to Excel: the directory's Industry; a client without one keeps what the cell had. */
+export const sectorForExcel = e => clientIndustry(e?.company) || txt(e?.sector);
 /** Correct directory spelling for a typed name, or '' when there is none. */
 export const directoryNameFor = (name, d = snap) => findClient(name, d)?.name || '';
 
@@ -176,7 +185,7 @@ export async function quickAddClient({ name, industry = '', clientType = 'Prospe
   if (!n) throw new Error('Type the client name first.');
   if (!clientsConfigured()) throw new Error('The Client Directory flow is not set up.');
   const fresh = await readTableFresh('clients');
-  const freshSnap = { ...snap, byKey: new Map(fresh.flatMap(c => [[nameKey(c.name), c], [nameKey(c.legalName), c]]).filter(([k]) => k)) };
+  const freshSnap = { ...snap, byKey: new Map([...fresh.flatMap(c => txt(c.aliases).split(/\s*[;\n]\s*/).map(a => [nameKey(a), c])), ...fresh.flatMap(c => [[nameKey(c.name), c], [nameKey(c.legalName), c]])].filter(([k]) => k)) };
   const existing = findClient(n, freshSnap);
   if (existing) { mergeRows('client-dir:clients', fresh, 'clientId'); return { client: existing, created: false }; }
   const rec = { ...emptyRecord('clients'), clientId: nextId('clients', fresh), name: n, industry: txt(industry), clientType: txt(clientType) || 'Prospect',

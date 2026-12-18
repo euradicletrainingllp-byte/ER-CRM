@@ -7,6 +7,7 @@
  */
 import { useState, useMemo, useRef, useLayoutEffect } from 'react';
 import { LinkButton } from '../components/LinkButton.jsx';
+import { sectorOf } from '../services/directoryCache.js';
 
 /* ─── Color system ───────────────────────────────────────────────────────── */
 // Light pastel bg + dark text = readable bars + visible status border
@@ -175,7 +176,7 @@ function SessionModal({ eng, onClose, onEdit }) {
               ['End Date',    fmtDate(eng.endDate)],
               ['Duration',    eng.day ? `${eng.day} day${eng.day != 1 ? 's' : ''}` : '—'],
               ['Location',    eng.location || '—'],
-              ['Sector',      eng.sector || '—'],
+              ['Sector',      sectorOf(eng) || '—'],
               ['Contract Status', eng.poStatus || '—'],
               ...(eng.proposalLink ? [['Proposal', <LinkButton url={eng.proposalLink} label="Open proposal" compact />]] : []),
             ].map(([lbl, val]) => (

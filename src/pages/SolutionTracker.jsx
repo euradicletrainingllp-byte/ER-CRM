@@ -20,8 +20,10 @@ import { pushBdChecklist } from '../services/bdChecklistSync.js';
 import PendingFieldsBar, { revealField } from '../components/PendingFieldsBar.jsx';
 import { pendingItems, BD_RULES, SOL_RULES, toIso } from '../config/pendingFields.js';
 import { getLeads, updateLead } from '../services/leadsVendorsApi.js';
-import { ClientPicker, ContactPicker, ensureClientInDirectory, needsContactSave, saveTypedContact, SaveContactTick } from '../components/pickers/index.jsx';
-import { fillNonEmpty } from '../services/directoryCache.js';
+import { ClientPicker, ContactPicker, ensureClientInDirectory, needsContactSave, saveTypedContact, SaveContactTick, IndustryField, useDirectory } from '../components/pickers/index.jsx';
+import { fillNonEmpty, clientIndustry } from '../services/directoryCache.js';
+import { CategorySelect } from '../components/CategoryPicker.jsx';
+import { splitCategories } from '../config/devCategories.js';
 import { useMsal } from '@azure/msal-react';
 
 // In Process and Won proposals must carry the Operations checklist ticked by the BD person
@@ -102,6 +104,7 @@ const BD_EXPORT_COLUMNS = [
   { label: 'Proposal ID',          get: r => r.proposalId },
   { label: 'Proposal Version',     get: r => r.proposalVersion },
   { label: 'Client Name',          get: r => r.clientName },
+  { label: 'Industry',             get: r => clientIndustry(r.clientName) ?? r.industry },
   { label: 'Client POC',           get: r => r.clientPoc },
   { label: 'Contact Number',       get: r => r.contactNumber },
   { label: 'Client POC Email ID',  get: r => r.clientPocEmail },
@@ -126,6 +129,7 @@ const SOL_EXPORT_COLUMNS = [
   { label: 'Proposal ID',          get: r => r.proposalId },
   { label: 'Proposal Version',     get: r => r.proposalVersion },
   { label: 'Client Name',          get: r => r.clientName },
+  { label: 'Industry',             get: r => clientIndustry(r.clientName) ?? r.industry },
   { label: 'Program Topic',        get: r => r.programTopic },
   { label: 'BD Status',            get: r => r.bdStatus },
   { label: 'Sol S No',             get: r => r.solSNo },
@@ -190,6 +194,7 @@ const BD_FILTER_COLUMNS = [
   { key: 'month',    label: 'Month',         get: r => { const m = bdYearMonth(r).m; return m ? MONTHS_SHORT[m - 1] : ''; }, order: 'month', sortBy: r => bdYearMonth(r).m },
   { key: 'bdStatus', label: 'BD Status',     get: r => r.bdStatus },
   { key: 'client',   label: 'Client',        get: r => r.clientName },
+  { key: 'industry', label: 'Industry',      get: r => clientIndustry(r.clientName) ?? r.industry },
   { key: 'topic',    label: 'Program Topic', get: r => r.programTopic },
   { key: 'poc',      label: 'Client POC',    get: r => r.clientPoc },
   { key: 'version',  label: 'Version',       get: r => r.proposalVersion },
@@ -265,16 +270,6 @@ const PROGRAM_TYPE_OPTS     = ['Standard', 'Customized', 'New Creation'];
 const ENGAGEMENT_TYPE_OPTS  = ['Standalone', 'Journey'];
 const LINE_OF_SERVICE_OPTS  = ['Training', 'Talent Management', 'HR Services', 'Coaching', 'Other'];
 const TYPE_OF_SERVICE_OPTS  = ['Facilitation', 'Coaching', 'One-O-One Coaching', 'Mini Group Coaching', 'Assessment & Development Centres', 'Success Presentation'];
-const DEV_CATEGORY_OPTS     = [
-  'Power Skills Enablement',
-  'Leadership Development',
-  'DEI & Culture Building',
-  'Consulting & Talent Management',
-  'Digital & Business Transformation',
-  'Commercial & Sales Enablement (CSE)',
-  'Creative Solutions (CS)',
-  'Assessment & Development Centers',
-];
 
 // ── BD Tracker additions (2026-10-19): headcount, batches, cost, profile, comments, POCs ──
 const BD_EXTRA_KEYS = Object.keys(BD_EXTRA_COLUMNS);
@@ -564,6 +559,7 @@ function BDModal({ initial, onSave, onClose, saving, bdRows, allRows }) {
           )}
 
           <Field label="Client Name *" half><ClientPicker className="" style={inp} value={form.clientName} onChange={v => set('clientName', v)} /></Field>
+          <Field label="Industry" half><IndustryField client={form.clientName} className="" style={inp} /></Field>
           <Field label="Client POC" half>
             <ContactPicker client={form.clientName} className="" style={inp} value={form.clientPoc} onChange={v => set('clientPoc', v)}
               onPick={c => setForm(f => fillNonEmpty(f, { contactNumber: phone10(c.mobile || c.altPhone), clientPocEmail: c.email, clientPocDesignation: c.designation }))} />
@@ -717,7 +713,7 @@ function BDModal({ initial, onSave, onClose, saving, bdRows, allRows }) {
                           <Field label="Engagement Type" half><ComboSelect options={ENGAGEMENT_TYPE_OPTS} value={s.engagementType} onChange={v => setItem(i, 'engagementType', v)} /></Field>
                           <Field label="Line of Service" half><ComboSelect options={LINE_OF_SERVICE_OPTS} value={s.lineOfService} onChange={v => setItem(i, 'lineOfService', v)} /></Field>
                           <Field label="Type of Service" half><ComboSelect options={TYPE_OF_SERVICE_OPTS} value={s.typeOfService} onChange={v => setItem(i, 'typeOfService', v)} /></Field>
-                          <Field label="Development Category" half><ComboSelect options={DEV_CATEGORY_OPTS} value={s.developmentCategory} onChange={v => setItem(i, 'developmentCategory', v)} /></Field>
+                          <Field label="Development Category" half><CategorySelect style={inp} value={s.developmentCategory} onChange={v => setItem(i, 'developmentCategory', v)} /></Field>
                           <Field label="Solution Value" half><input style={inp} value={s.solutionValue || ''} onChange={e => setItem(i, 'solutionValue', e.target.value)} placeholder="₹ Amount" /></Field>
                           <Field label="Remarks"><textarea style={{ ...inp, resize: 'vertical', minHeight: 44 }} value={s.remarks || ''} onChange={e => setItem(i, 'remarks', e.target.value)} /></Field>
                           <Field label="Proposal Link">
@@ -779,7 +775,7 @@ function BDModal({ initial, onSave, onClose, saving, bdRows, allRows }) {
 
 // ── Solution Modal ─────────────────────────────────────────────────────────────
 // proposalId is always known from the BD row context — no picker shown
-function SolModal({ initial, proposalId, proposalVersion, programTopic, bdStatus, bdLink, onSave, onClose, saving }) {
+function SolModal({ clientName, initial, proposalId, proposalVersion, programTopic, bdStatus, bdLink, onSave, onClose, saving }) {
   // New items: Solution Topic defaults to the proposal's Program Topic (editable).
   // Status always mirrors the BD Status of the parent proposal.
   const [form, setForm] = useState(() => ({
@@ -792,6 +788,20 @@ function SolModal({ initial, proposalId, proposalVersion, programTopic, bdStatus
   }));
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
   const isEdit = !!initial?.sno;
+  // New item of a proposal that came from a lead: its Program Interest fills the category (one) or is offered (several)
+  const [leadCats, setLeadCats] = useState([]);
+  useEffect(() => {
+    if (isEdit || !proposalId) return undefined;
+    let on = true;
+    Promise.resolve(peekList('leads') || getLeads()).then(ls => {
+      const l = ls.find(x => String(x.proposalId || '').trim() === String(proposalId).trim());
+      const cats = splitCategories(l?.programInterest);
+      if (!on || !cats.length) return;
+      setLeadCats(cats);
+      if (cats.length === 1) setForm(f => (f.developmentCategory ? f : { ...f, developmentCategory: cats[0] }));
+    }).catch(() => { /* no lead list — nothing to suggest */ });
+    return () => { on = false; };
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
@@ -820,6 +830,7 @@ function SolModal({ initial, proposalId, proposalVersion, programTopic, bdStatus
               <span style={{ fontSize: 11, color: 'var(--muted)' }}>Pre-filled from Proposal Topic — edit if needed</span>
             )}
           </Field>
+          <Field label="Industry" half><IndustryField client={clientName} className="" style={inp} /></Field>
           <Field label="Program Type" half>
             <ComboSelect options={PROGRAM_TYPE_OPTS} value={form.programType} onChange={v => set('programType', v)} />
           </Field>
@@ -833,7 +844,11 @@ function SolModal({ initial, proposalId, proposalVersion, programTopic, bdStatus
             <ComboSelect options={TYPE_OF_SERVICE_OPTS} value={form.typeOfService} onChange={v => set('typeOfService', v)} />
           </Field>
           <Field label="Development Category" half>
-            <ComboSelect options={DEV_CATEGORY_OPTS} value={form.developmentCategory} onChange={v => set('developmentCategory', v)} />
+            <CategorySelect style={inp} value={form.developmentCategory} onChange={v => set('developmentCategory', v)} />
+            {leadCats.length > 1 && !form.developmentCategory && (
+              <span style={{ fontSize: 11, color: 'var(--muted)' }}>From the lead: {leadCats.map(c => (
+                <button type="button" key={c} className="ep-use" style={{ margin: '4px 4px 0 0' }} onClick={() => set('developmentCategory', c)}>{c}</button>))}</span>
+            )}
           </Field>
           <Field label="Solution Value" half><input style={inp} value={form.solutionValue} onChange={e => set('solutionValue', e.target.value)} placeholder="₹ Amount" /></Field>
           <Field label="Remarks"><textarea style={{ ...inp, resize: 'vertical', minHeight: 56 }} value={form.remarks} onChange={e => set('remarks', e.target.value)} /></Field>
@@ -941,12 +956,13 @@ export default function SolutionTracker({ onRefreshed, view }) {
     if (!L || view !== 'bd' || !rows.length) return;   // wait for the BD rows, so the next Proposal ID is right
     navigate(location.pathname, { replace: true, state: null });   // open once only
     if (!canCreate('bd')) return;
-    const notes = [L.requirement && `Requirement: ${L.requirement}`, L.comments, L.leadId && `From lead ${L.leadId}`].filter(Boolean).join('\n');
+    // Program Interest = categories now, so Program Topic is typed here; the categories go to the notes and the solution item
+    const notes = [L.requirement && `Requirement: ${L.requirement}`, L.programInterest && `Program interest: ${L.programInterest}`, L.comments, L.leadId && `From lead ${L.leadId}`].filter(Boolean).join('\n');
     setBdModal({
       ...EMPTY_BD,
       clientName: L.company || '', clientPoc: L.contactName || '', contactNumber: L.phone || '',
       clientPocEmail: L.email || '', clientPocDesignation: L.designation || '',
-      programTopic: L.programInterest || '', bdProposalValue: L.estValue === '' || L.estValue == null ? '' : String(L.estValue),
+      bdProposalValue: L.estValue === '' || L.estValue == null ? '' : String(L.estValue),
       bdComments: notes,
       _fromLead: L.leadId,
     });
@@ -1049,7 +1065,9 @@ export default function SolutionTracker({ onRefreshed, view }) {
   }, [rows]);
 
   // Excel-style column filters + sorting (shared with Engagement Calendar)
-  const filterState = useExcelFilters(allBdRows, view === 'bd' ? BD_FILTER_COLUMNS : SOL_FILTER_COLUMNS);
+  const dir = useDirectory();   // Industry filter follows the Client Directory
+  const filterRows = useMemo(() => [...allBdRows], [allBdRows, dir.clients]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const filterState = useExcelFilters(filterRows, view === 'bd' ? BD_FILTER_COLUMNS : SOL_FILTER_COLUMNS);
   const bdRows = filterState.filtered
     .filter(r => !search || [r.proposalId, r.clientName, r.programTopic, r.bdStatus, r.bdMonth, r.clientPoc,
       r.clientPocEmail, r.clientPocDesignation, r.participantProfile, r.bdComments,
@@ -1793,7 +1811,7 @@ export default function SolutionTracker({ onRefreshed, view }) {
                                                           company:     r.clientName       || '',
                                                           topic:       s.solutionTopic    || '',
                                                           serviceType: s.typeOfService    || '',
-                                                          sector:      s.developmentCategory || '',
+                                                          sector:      clientIndustry(r.clientName) || '',
                                                           proposalLink: String(s.proposalV1Link || '').trim() || bdLinkFor(rows, s.proposalId, s.proposalVersion),
                                                           opsChecklist: r.opsChecklist || s.opsChecklist || '',
                                                         },
@@ -1850,6 +1868,7 @@ export default function SolutionTracker({ onRefreshed, view }) {
       {solModal && solModal.mode === 'add' && (
         <SolModal
           initial={null}
+          clientName={(latestRowFor(rows, solModal.lockedPid) || {}).clientName}
           proposalId={solModal.lockedPid}
           proposalVersion={solModal.lockedVersion}
           bdLink={bdLinkFor(rows, solModal.lockedPid, solModal.lockedVersion ?? (latestRowFor(rows, solModal.lockedPid) || {}).proposalVersion)}
@@ -1863,6 +1882,7 @@ export default function SolutionTracker({ onRefreshed, view }) {
       {solModal && solModal.mode === 'edit' && (
         <SolModal
           initial={solModal.row}
+          clientName={solModal.row.clientName || (latestRowFor(rows, solModal.row.proposalId) || {}).clientName}
           proposalId={solModal.row.proposalId}
           bdLink={bdLinkFor(rows, solModal.row.proposalId, solModal.row.proposalVersion)}
           programTopic={solModal.programTopic}

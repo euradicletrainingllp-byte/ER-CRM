@@ -23,8 +23,8 @@ import { onListChange, getContentDevTracker, ecContractFields, ecExtraFields, ec
 import PendingFieldsBar, { revealField } from '../components/PendingFieldsBar.jsx';
 import { pendingItems, EC_RULES } from '../config/pendingFields.js';
 import CalendarView from './ERCalendar.jsx';
-import { ClientPicker, ConsultantPicker, ProposalPicker } from '../components/pickers/index.jsx';
-import { fillNonEmpty } from '../services/directoryCache.js';
+import { ClientPicker, ConsultantPicker, ProposalPicker, IndustryField, useDirectory } from '../components/pickers/index.jsx';
+import { sectorOf, sectorForExcel } from '../services/directoryCache.js';
 import BulkUploadEngagements from '../components/BulkUploadEngagements.jsx';
 
 /* ─── Date helpers ──────────────────────────────────────────────────────── */
@@ -308,8 +308,9 @@ function AddEditEngagementModal({ initial, prefill, onSave, onClose, saving, eng
               <div className={`form-field ${span || ''}`} key={key}>
                 <label className="form-label">{label}{locked && ' 🔒'}</label>
                 {key === 'company' ? (
-                  <ClientPicker value={form.company} onChange={v => set('company', v)}
-                    onPick={c => setForm(f => fillNonEmpty(f, { sector: c.industry }))} />
+                  <ClientPicker value={form.company} onChange={v => set('company', v)} />
+                ) : key === 'sector' ? (
+                  <IndustryField client={form.company} />
                 ) : (key === 'consultant1' || key === 'consultant2') ? (
                   <ConsultantPicker value={form[key] ?? ''} onChange={v => set(key, v)} />
                 ) : (
@@ -458,7 +459,7 @@ export function EngagementCard({ eng, onEdit, onDelete, canEditEng, highlight = 
 
   const details = [
     ['Index 🔒', eng.engagementKey || '—'],
-    ['Sector',           eng.sector      || '—'],
+    ['Sector',           sectorOf(eng)   || '—'],
     ['Service Type',     eng.serviceType || '—'],
     ['Offering',         eng.offering    || '—'],
     ['No. of Days',      eng.day         || '—'],
@@ -863,6 +864,7 @@ function SkeletonCards({ count = 6 }) {
 // Form values → row shape used by the page (form keys already match row keys)
 const rowFromForm = form => ({
   ...form,
+  sector:         sectorForExcel(form),   // Industry of the client in the Client Directory
   day:            Number(form.day)            || 1,
   price:          Number(form.price)          || 0,
   travelExpenses: Number(form.travelExpenses) || 0,
@@ -876,7 +878,7 @@ const formToExcel = form => ({
   'Start Date':                      form.startDate      || '',
   'End Date':                        form.endDate        || '',
   topic:                             form.topic          || '',
-  sector:                            form.sector         || '',
+  sector:                            sectorForExcel(form),
   'Service Type':                    form.serviceType    || '',
   offering:                          form.offering       || '',
   day:                               Number(form.day)    || 1,
@@ -1126,9 +1128,10 @@ export default function EngagementCalendar({ onRefreshed, view = 'list', viewSwi
   };
 
   // Undated rows are shown only when the range includes today, so they are not lost
+  const dir = useDirectory();   // Sector filter follows the Client Directory
   const windowRows = useMemo(
     () => data.filter(e => (e.undated ? containsToday : true)),
-    [data, containsToday],
+    [data, containsToday, dir.clients],   // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   // Excel-style filters (per column, with value counts, blanks and sort)
@@ -1411,7 +1414,7 @@ export default function EngagementCalendar({ onRefreshed, view = 'list', viewSwi
           </button>
           <ExportButton
             page="engagement" filename={`Engagement Calendar ${rangeLabel || ''}`.trim()} sheetName="Engagements"
-            rows={() => filtered}
+            rows={() => filtered.map(e => ({ ...e, sector: sectorOf(e) }))}
             columns={data => autoColumns(data, {
               exclude: ['locationRaw'],
               order: ['sno', 'egId', 'engagementKey', 'company', 'startDate', 'endDate', 'topic', 'sector', 'serviceType', 'offering', 'day', 'location'],

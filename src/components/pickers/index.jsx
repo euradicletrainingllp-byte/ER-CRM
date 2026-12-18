@@ -13,7 +13,7 @@ import { usePermissions } from '../../hooks/usePermissions.js';
 import { usePermissionsContext } from '../../context/PermissionsContext.jsx';
 import {
   getDirectory, onDirectoryChange, ensureDirectory, findClient, suggestClients, nearDuplicates, contactsOf, findContact,
-  findConsultant, quickAddClient, quickAddContact, nameKey, isNotAClient,
+  findConsultant, quickAddClient, quickAddContact, nameKey, isNotAClient, clientIndustry,
 } from '../../services/directoryCache.js';
 import { CONSULTANT_EXTRAS } from '../../config/clientAliases.js';
 import { INDUSTRIES, CLIENT_TYPES } from '../../config/clientOptions.js';
@@ -59,6 +59,21 @@ export function ClientPicker({ value, onChange, onPick, allowAdd = true, placeho
         <QuickAddClientModal initialName={adding} onClose={() => setAdding(null)}
           onSaved={c => { setAdding(null); onChange?.(c.name); onPick?.(c); }} />
       )}
+    </>
+  );
+}
+
+/** Read-only Industry of a client. It is changed only in the Client Directory. */
+export function IndustryField({ client, className = 'form-input', style }) {
+  const d = useDirectory();
+  const ind = clientIndustry(client, d);
+  const text = !txt(client) ? '' : ind === undefined ? (d.failed.clients ? 'Client Directory not available' : 'Loading…')
+    : ind || (findClient(client, d) ? 'Industry not set' : 'Client not in directory');
+  return (
+    <>
+      <input className={className} style={{ ...style, background: '#f1f5f9', color: '#64748b', cursor: 'not-allowed' }} readOnly tabIndex={-1}
+        value={text} placeholder="Pick the client first" title="Changed only in the Client Directory" aria-label="Industry (from the Client Directory)" />
+      <span style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>🔒 From the Client Directory</span>
     </>
   );
 }
@@ -279,7 +294,7 @@ export async function saveTypedContact({ client, fullName, designation, email, m
     return created ? `Contact ${contact.contactId} added to the Client Directory` : '';
   } catch (e) { return `Contact not added to the Client Directory: ${e.message || e}`; }
 }
-/** Adds a client by name only (Lead tick-box, lead moved to BD). Never throws — returns { client, msg }. */
+/** Adds a client by name (every new lead, lead moved to BD). Never throws — returns { client, msg }. */
 export async function ensureClientInDirectory(name, by, extra = {}) {
   const n = txt(name);
   if (!n || isNotAClient(n)) return { client: null, msg: '' };

@@ -4,7 +4,7 @@
  */
 export const CLIENT_TYPES = ['Existing', 'Prospect', 'Dormant', 'Lost', 'To confirm'];
 export const ACCOUNT_TIERS = ['Strategic', 'Key', 'Growth', 'Standard'];
-export const INDUSTRIES = ['Automotive', 'Aviation', 'BFSI – Banking', 'BFSI – Financial Services', 'BFSI – Insurance',
+export const INDUSTRIES = ['Automotive', 'Aviation', 'BFSI – Banking', 'BFSI – Financial Services', 'BFSI – Insurance', 'FinTech',
   'Business Services', 'Chemicals', 'Conglomerate', 'Construction & Engineering', 'Consumer Durables & Electronics',
   'E-commerce & Retail', 'Education', 'Energy & Utilities', 'FMCG & Food', 'Government & Non-profit', 'Logistics',
   'Manufacturing', 'Media & Entertainment', 'Metals & Mining', 'Pharma & Healthcare', 'Professional Services',

@@ -6,6 +6,7 @@
 import { useState, useEffect, useMemo, useRef, Fragment } from 'react';
 import { LoadingState, ErrorState } from '../components/LoadingState.jsx';
 import KPICard from '../components/KPICard.jsx';
+import { clientIndustry } from '../services/directoryCache.js';
 import { usePermissions } from '../hooks/usePermissions.js';
 import { getAuditUser } from '../services/auditLogger.js';
 import { getAllEngagementsCached } from '../services/api.js';
@@ -48,6 +49,7 @@ const exportCols = e => [
   { label: 'EC Index', get: () => keyOf(e) },
   { label: 'EG.ID', get: () => s(e['EG.ID']) },
   { label: 'Company', get: () => s(e.Company) },
+  { label: 'Industry', get: () => clientIndustry(e.Company) || '' },
   { label: 'Topic', get: () => s(e.Topic) },
   { label: 'Program Start', get: () => toISO(e['Start Date']) },
   { label: 'Program End', get: () => toISO(e['End Date']) },

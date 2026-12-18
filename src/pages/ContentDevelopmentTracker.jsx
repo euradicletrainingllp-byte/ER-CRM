@@ -9,6 +9,7 @@ import { DeleteButton } from '../components/ActionButtons.jsx';
 import { LinkButton } from '../components/LinkButton.jsx';
 import PendingFieldsBar, { revealField } from '../components/PendingFieldsBar.jsx';
 import { pendingItems, CDT_RULES } from '../config/pendingFields.js';
+import { clientIndustry } from '../services/directoryCache.js';
 import { ClientPicker, TeamPicker } from '../components/pickers/index.jsx';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -352,6 +353,7 @@ const CDT_EXPORT_COLS = r => [
   { label: 'S No', get: () => r.sno },
   { label: 'EC Index', get: () => r.engagementKey },
   { label: 'Client', get: () => r.client },
+  { label: 'Industry', get: () => clientIndustry(r.client) || '' },
   { label: 'Program Topic', get: () => r.topic },
   { label: 'Start Date', get: () => cdtDate(r.startDate) },
   { label: 'POC', get: () => r.poc },

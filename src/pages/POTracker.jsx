@@ -15,7 +15,7 @@ import { usePermissions } from '../hooks/usePermissions.js';
 import { getAllEngagementsCached, peekAllEngagements } from '../services/api.js';
 import { ClientPicker, ContactPicker, ProposalPicker } from '../components/pickers/index.jsx';
 import { LinkInput } from '../components/LinkButton.jsx';
-import { fillNonEmpty } from '../services/directoryCache.js';
+import { fillNonEmpty, clientIndustry } from '../services/directoryCache.js';
 import { getPOs, peekPOs, addPO, updatePO, deletePO, nextPoId, poConfigured, poUsage, poStatus, splitIdx, splitLinks, joinLinks, PO_STATUS } from '../services/poApi.js';
 
 const inr = v => '₹ ' + Math.round(Number(v) || 0).toLocaleString('en-IN');
@@ -35,6 +35,7 @@ const valueBand = v => { v = Number(v) || 0; return v < 100000 ? '< ₹1 L' : v 
 const PO_FILTERS = [
   { key: 'status', label: 'Status', get: r => r.shown },
   { key: 'client', label: 'Client', get: r => r.client },
+  { key: 'industry', label: 'Industry', get: r => clientIndustry(r.client) || '' },
   { key: 'fy', label: 'Received FY', get: r => fyOf(recv(r)), order: 'desc' },
   { key: 'year', label: 'Received Year', get: r => yearOf(recv(r)), order: 'desc' },
   { key: 'month', label: 'Received Month', get: r => monthOf(recv(r)), order: 'month' },
@@ -215,7 +216,7 @@ export default function POTracker({ onRefreshed }) {
           <ExportButton page="po" filename="PO Engagements" sheetName="PO Engagements" rows={egRows}
             columns={[['PO ID', e => e.po.poId], ['PO Number', e => e.po.poNumber], ['PO Client', e => e.po.client], ['PO Status', e => e.po.shown], ['EG ID', 'egId'], ['Index', 'engagementKey'], ['Client', 'company'], ['Program', 'topic'], ['Status', 'status'], ['Start Date', 'startDate'], ['End Date', 'endDate'], ['FY', e => fyOf(e.startDate)], ['Days', 'day'], ['Location / Mode', 'location'], ['Consultant 1', 'consultant1'], ['Consultant 2', 'consultant2'], ['Price (INR)', 'price'], ['Invoice Date', 'invoice'], ['Payment Status', 'payment']].map(([label, g]) => ({ label, get: typeof g === 'function' ? g : r => r[g] }))} />
           <ExportButton page="po" filename="PO Tracker" sheetName="POs" rows={() => list}
-            columns={[['PO ID', 'poId'], ['PO Number', 'poNumber'], ['Client', 'client'], ['PO Date', 'poDate'], ['Received', 'receivedDate'], ['Value', 'value'], ['Used (delivered)', r => r.u.used], ['Booked', r => r.u.booked], ['Balance', r => r.u.balance], ['Status', 'shown'], ['Valid To', 'validTo'], ['EG IDs', r => [...new Set(r.u.rows.map(e => e.egId).filter(Boolean))].join(', ')], ['Proposal ID', 'proposalId'], ['Scope', 'scope'], ['PO Link(s)', r => splitLinks(r.link).join('\n')], ['Received FY', r => fyOf(recv(r))], ['Utilisation', band], ['Engagements', r => r.u.ids.length], ['Programs', r => uniq(r.u.rows.map(e => e.topic)).join(', ')], ['GST Included', 'gstIncluded'], ['Client SPOC', 'spoc'], ['Remarks', 'remarks']].map(([label, g]) => ({ label, get: typeof g === 'function' ? g : r => r[g] }))} />
+            columns={[['PO ID', 'poId'], ['PO Number', 'poNumber'], ['Client', 'client'], ['Industry', r => clientIndustry(r.client) || ''], ['PO Date', 'poDate'], ['Received', 'receivedDate'], ['Value', 'value'], ['Used (delivered)', r => r.u.used], ['Booked', r => r.u.booked], ['Balance', r => r.u.balance], ['Status', 'shown'], ['Valid To', 'validTo'], ['EG IDs', r => [...new Set(r.u.rows.map(e => e.egId).filter(Boolean))].join(', ')], ['Proposal ID', 'proposalId'], ['Scope', 'scope'], ['PO Link(s)', r => splitLinks(r.link).join('\n')], ['Received FY', r => fyOf(recv(r))], ['Utilisation', band], ['Engagements', r => r.u.ids.length], ['Programs', r => uniq(r.u.rows.map(e => e.topic)).join(', ')], ['GST Included', 'gstIncluded'], ['Client SPOC', 'spoc'], ['Remarks', 'remarks']].map(([label, g]) => ({ label, get: typeof g === 'function' ? g : r => r[g] }))} />
           {canCreate('po') && <button className="btn btn-cta" onClick={() => setForm({ ...EMPTY })}>+ New PO</button>}
         </CollapsibleFilterBar>
       </div>

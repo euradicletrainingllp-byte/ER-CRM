@@ -4,6 +4,7 @@
  */
 
 import FLOW_URLS from '../config/powerAutomate.js';
+import { canonicalCategory } from '../config/devCategories.js';
 import { logEvent, withAuditContext, normKey, normVal, AUDIT_OPTIONS } from './auditLogger.js';
 
 // ─── Activity log hook ───────────────────────────────────────────────────────
@@ -995,7 +996,7 @@ async function fetchSolutionTracker() {
     engagementType:      getField(r, 'Engagement Type', 'Engagement_Type', 'engagementType') ?? '',
     lineOfService:       getField(r, 'Line of Service', 'Line_of_Service', 'lineOfService') ?? '',
     typeOfService:       getField(r, 'Type of Service', 'Type_of_Service', 'typeOfService') ?? '',
-    developmentCategory: getField(r, 'Development Category', 'Development_Category', 'developmentCategory') ?? '',
+    developmentCategory: canonicalCategory(getField(r, 'Development Category', 'Development_Category', 'developmentCategory') ?? ''),   // old spellings → standard name
     industry:            getField(r, 'Industry', 'industry', 'Industry / Sector', 'Sector') ?? '',
     solutionValue:       getField(r, 'Solution Value', 'Solution_Value', 'solutionValue') ?? '',
     status:              getField(r, 'Status', 'status') ?? '',

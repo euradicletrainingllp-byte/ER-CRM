@@ -24,6 +24,7 @@ import {
   VENDOR_CATEGORIES, BILLABLE_OPTIONS, CLIENT_BILLING, VENDOR_PAYMENT, isBillable,
   VENDOR_INVOICE_EXPECTED_DAYS, CLIENT_BILLING_DAYS, VENDOR_PAYMENT_DAYS,
 } from '../config/leadVendorOptions.js';
+import { clientIndustry } from '../services/directoryCache.js';
 import { ClientPicker, VendorPicker, TeamPicker } from '../components/pickers/index.jsx';
 import '../styles/leadsVendors.css';
 
@@ -216,6 +217,7 @@ function ServicePanel({ v, canEdit, onEdit, onDelete, onQuick, saving }) {
         <div className="lv-sub">Engagement</div>
         <dl className="lv-info">
           <Info k="client" label="Client">{v.client}</Info>
+          <Info k="industry" label="Industry">{clientIndustry(v.client)}</Info>
           <Info k="program" label="Program">{v.program}</Info>
           <Info k="egId" label="EG.ID / Index">{[v.egId, v.engagementKey && `Index ${v.engagementKey}`].filter(Boolean).join(' · ')}</Info>
         </dl>

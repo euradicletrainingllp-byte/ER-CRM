@@ -77,3 +77,10 @@
 .dc-fixbox.modal-box { width: 860px; }
 .dc-plan { max-height: 42vh; overflow: auto; }
 .dc-confirm { max-width: 220px; letter-spacing: 1px; }
+
+/* Development Category chips (CategoryPicker.jsx) */
+.cat-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.cat-chip { border: 1px solid var(--border); background: var(--white); color: var(--navy); border-radius: 16px; padding: 6px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.cat-chip:hover { border-color: var(--mauve); }
+.cat-chip.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+.cat-chip.add { border-style: dashed; color: var(--purple); }

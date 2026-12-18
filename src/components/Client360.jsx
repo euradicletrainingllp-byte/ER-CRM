@@ -16,6 +16,7 @@ import {
   ArrowUpRight, RefreshCw, UserPlus, EyeOff, Eye, CheckCircle2, Info, Star, Search,
 } from 'lucide-react';
 import { useDirectory } from './pickers/index.jsx';
+import { INDUSTRIES } from '../config/clientOptions.js';
 import {
   SOURCES, SOURCE_BY_ID, loadWorld, peekWorld, buildIndex, clientAlerts, ecState, feedbackOf, consultantsOf, todayIso,
 } from '../services/client360.js';
@@ -470,7 +471,8 @@ export function profileDefaultsFrom(u) {
   const years = ec.map(e => txt(e.startDate).slice(0, 4)).filter(y => /^\d{4}$/.test(y)).sort();
   const lastEnd = delivered.map(e => txt(e.endDate) || txt(e.startDate)).filter(Boolean).sort().pop() || '';
   return {
-    name: u.name, clientType: ec.length ? 'Existing' : 'Prospect', industry: mode([...ec.map(e => e.sector), ...bd.map(r => r.industry)]),
+    name: u.name, clientType: ec.length ? 'Existing' : 'Prospect', industry: mode([...ec.map(e => e.sector), ...bd.map(r => r.industry)].filter(v => INDUSTRIES.includes(txt(v)))),
+    ...(ec.some(e => txt(e.sector) === 'GCC') ? { orgType: 'GCC' } : {}),   // GCC = organisation type, not an industry
     locations: [...new Set(ec.map(e => txt(e.location)).filter(Boolean))].slice(0, 6).join(', '), clientSince: years[0] || '', lastEngagement: lastEnd,
     delivered: topics.slice(0, 15).join('; '), relStatus: ec.length ? 'Active' : '', howAcquired: mode(leads.map(l => l.source)),
     dataNotes: `Created from tracker data (${SOURCES.filter(s => u.where[s.id]).map(s => `${s.short} ${u.where[s.id]}`).join(', ')}) on ${fmtD(todayIso())}.`,

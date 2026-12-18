@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import StatusBadge from '../components/StatusBadge.jsx';
+import { sectorOf } from '../services/directoryCache.js';
 import { ErrorState } from '../components/LoadingState.jsx';
 import {
   peekList, ecHasExtraCols, ecHasInvoiceNo, ecHasBillCols,
@@ -494,7 +495,7 @@ function FinancePanel({ ec, link, canEdit, onEdit, saving, focusN }) {
             {[
               ['S No', snoOf(ec)], ['EG.ID', ec.egId], ['Company', ec.company], ['Status', ec.status],
               ['Start Date', fmtDate(ec.startDate)], ['End Date', fmtDate(ec.endDate)], ['Topic', ec.topic],
-              ['Sector', ec.sector], ['Service Type', ec.serviceType], ['Offering', ec.offering], ['No. of Days', ec.day],
+              ['Sector', sectorOf(ec)], ['Service Type', ec.serviceType], ['Offering', ec.offering], ['No. of Days', ec.day],
               ['Location', ec.location], ['Consultant 1', ec.consultant1], ['Consultant 2', ec.consultant2],
               ['Contract Type', ec.contract], ['Contract Status', ec.poStatus], ['Comments', ec.comments],
             ].map(([label, val]) => <Field key={label} label={label}><Val>{val}</Val></Field>)}

@@ -24,7 +24,7 @@ import {
 } from './erdCharts.jsx';
 import { buildProposalLines, isNA, toISODate, versionNo } from './proposalData.js';
 import ProposalStatusPace, { itemPace } from './ProposalStatusPace.jsx';
-import { ensureDirectory, findClient, getDirectory, onDirectoryChange } from '../services/directoryCache.js';
+import { ensureDirectory, clientIndustry, getDirectory, onDirectoryChange } from '../services/directoryCache.js';
 import KpiListModal, { solItem } from './KpiListModal.jsx';
 import { LIVE_FROM_FY, SOL_BASELINE } from '../config/dashboardBaseline.js';
 import { onAuditEvent, queryActivityLog, recentSaves } from '../services/auditLogger.js';
@@ -54,12 +54,12 @@ export default function SolLiveDashboard({ solutions, refreshing }) {
   const show = (title, items, how) => setDrill({ title, items, how });
   const prevFy = CURRENT_FY - 1;
 
-  /* ── Client Directory: Industry for proposals whose tracker row has none ── */
+  /* ── Client Directory: Industry of every proposal ── */
   const [dir, setDir] = useState(getDirectory);
   useEffect(() => { ensureDirectory(); return onDirectoryChange(setDir); }, []);
 
   /* ── Data ── */
-  const lines = useMemo(() => buildProposalLines(solutions || [], { industryOf: c => findClient(c, dir)?.industry })
+  const lines = useMemo(() => buildProposalLines(solutions || [], { industryOf: c => clientIndustry(c, dir) })
     .map(p => ({ ...p, value: p.solValue || 0, valueNA: p.solNA })), [solutions, dir]);
   const latest = useMemo(() => lines.filter(l => l.isLatest), [lines]);
   // Solution items: one per Solution Topic row; dims + value from the row, date / FY / status from its proposal line

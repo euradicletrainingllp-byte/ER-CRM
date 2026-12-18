@@ -3,6 +3,7 @@ import { readSheet, toISODate } from '../utils/importExcel.js';
 import { downloadXlsx } from '../utils/exportExcel.js';
 import { getAllEngagementsCached, nextEngagementIndex, ecHasExtraCols } from '../services/api.js';
 import { ClientPicker, ConsultantPicker } from './pickers/index.jsx';
+import { sectorOf } from '../services/directoryCache.js';
 import '../styles/bulkUpload.css';
 
 /**
@@ -163,7 +164,7 @@ export default function BulkUploadEngagements({ onClose, onSaveRow, onUpdateRow,
     });
     return rows.map(r => {
       const m = r._match;
-      const changes = m ? cols.map(c => c[0]).filter(k => !same(k, r[k], gridVal(k, m[k]))) : [];
+      const changes = m ? cols.map(c => c[0]).filter(k => k !== 'sector' && !same(k, r[k], gridVal(k, m[k]))) : [];
       const kind = !m ? 'new' : changes.length ? 'update' : 'same';
       let errs = kind === 'same' ? [] : validate(r);
       if (r._saveErr) errs = [...errs, r._saveErr];
@@ -366,9 +367,9 @@ export default function BulkUploadEngagements({ onClose, onSaveRow, onUpdateRow,
              || (['egId', 'company', 'topic'].includes(key) && !String(r[key]).trim());
     const cls = 'bu-in' + (bad ? ' bad' : '');
     if (type === 'client') return (
-      <div className="bu-cell-picker"><ClientPicker value={r.company} onChange={v => setCell(r._id, 'company', v)}
-        onPick={cl => { if (!r.sector && cl.industry) setCell(r._id, 'sector', cl.industry); }} /></div>
+      <div className="bu-cell-picker"><ClientPicker value={r.company} onChange={v => setCell(r._id, 'company', v)} /></div>
     );
+    if (key === 'sector') return <span style={{ fontSize: 12, color: 'var(--muted)' }} title="From the Client Directory">{sectorOf(r) || 'Not set'}</span>;
     if (type === 'consultant') return (
       <div className="bu-cell-picker"><ConsultantPicker value={r[key] ?? ''} onChange={v => setCell(r._id, key, v)} /></div>
     );

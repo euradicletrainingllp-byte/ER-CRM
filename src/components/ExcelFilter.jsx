@@ -1,5 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { sectorOf } from '../services/directoryCache.js';
 
 /* Shared Excel-style column filters for engagement data
    (used by Engagement Calendar and ER Calendar).                          */
@@ -20,7 +21,7 @@ export const FILTER_COLUMNS = [
   { key: 'status',      label: 'Status',       get: e => e.status },
   { key: 'company',     label: 'Company',      get: e => e.company },
   { key: 'topic',       label: 'Topic',        get: e => e.topic },
-  { key: 'sector',      label: 'Sector',       get: e => e.sector },
+  { key: 'sector',      label: 'Sector',       get: e => sectorOf(e) },
   { key: 'serviceType', label: 'Service Type', get: e => e.serviceType },
   { key: 'offering',    label: 'Offering',     get: e => e.offering },
   { key: 'day',         label: 'Days',         get: e => (e.day ? String(e.day) : ''), sortBy: e => Number(e.day) || 0 },

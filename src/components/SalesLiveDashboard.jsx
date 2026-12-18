@@ -22,6 +22,7 @@ import { buildProposalLines, monthSlot } from './proposalData.js';
 import KpiListModal, { egItem, propItem, inrS } from './KpiListModal.jsx';
 import { getPOs, peekPOs, poConfigured, poUsage, poStatus } from '../services/poApi.js';
 import SalesClients from './SalesClients.jsx';
+import SalesForecast from './SalesForecast.jsx';
 import ProposalStatusPace, { proposalPace } from './ProposalStatusPace.jsx';
 
 import { LIVE_FROM_FY, SALES_QUARTERLY_REVENUE, SALES_TARGETS, SALES_CLIENT_ENGAGEMENT, SALES_NEW_CLIENTS } from '../config/dashboardBaseline.js';
@@ -96,11 +97,11 @@ export default function SalesLiveDashboard({ solutions, engagements, refreshing 
     return byFy;
   }, [sessions]);
   const curMonths = revenue[CURRENT_FY]?.months || MONTHS.map(() => ({ delivered: 0, scheduled: 0, clients: new Map() }));
-  const quarterOf = fy => {
-    if (fy < LIVE_FROM_FY) return SALES_QUARTERLY_REVENUE[fy] || null;
+  const liveQuarters = fy => {
     const ms = revenue[fy]?.months; if (!ms) return [0, 0, 0, 0];
     return [0, 1, 2, 3].map(q => ms.slice(q * 3, q * 3 + 3).reduce((s, m) => s + m.delivered + m.scheduled, 0));
   };
+  const quarterOf = fy => (fy < LIVE_FROM_FY ? SALES_QUARTERLY_REVENUE[fy] || null : liveQuarters(fy));
   const monthRows = useMemo(() => MONTHS.map((month, i) => ({ month, ...curMonths[i], total: curMonths[i].delivered + curMonths[i].scheduled }))
     .filter((r, i) => r.total > 0 || i <= monthIdx(todayISO)), [curMonths]);
 
@@ -338,7 +339,11 @@ export default function SalesLiveDashboard({ solutions, engagements, refreshing 
         </div>
       </div>
 
-      {/* ═══════════ 3 · CLIENTS ═══════════ */}
+      {/* ═══════════ 3 · SALES FORECAST ═══════════ */}
+      <SalesForecast fy={CURRENT_FY} curQ={curQ} quartersOf={y => (y < LIVE_FROM_FY && !SALES_QUARTERLY_REVENUE[y] ? liveQuarters(y) : quarterOf(y))}
+        sessions={sessions} poBook={poBook} openProposals={pipelineAll} target={fyTarget} clientKey={clientKey} show={show} />
+
+      {/* ═══════════ 4 · CLIENTS ═══════════ */}
       <div className="s-band"><span className="s-band-tag cl">Clients</span><span className="s-band-txt">Who drives revenue and how the client base grows · Engagement Calendar (FY 2026-27 onward) + baseline report</span></div>
       <SalesClients sessions={sessions} clientYears={clientYears} clientKey={clientKey} />
       {drill && <KpiListModal title={drill.title} items={drill.items} how={drill.how} onClose={() => setDrill(null)} />}

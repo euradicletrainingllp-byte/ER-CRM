@@ -15,6 +15,7 @@
  *           Lists of deals (order book, open pipeline, Founder's Desk) use only the latest version.
  */
 import CLIENT_INDUSTRY from '../config/clientIndustry.js';
+import { clientIndustry } from '../services/directoryCache.js';
 import { clean, keyOf, pad2, fyStartOf, CURRENT_FY } from './erdCharts.jsx';
 
 export const MONTH_IDX = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
@@ -94,9 +95,9 @@ function monthInFy(v, refYear) {
 
 /**
  * One record per Proposal ID + version (see the note at the top).
- * industryOf(client) — optional Client Directory lookup; used when the tracker row has no Industry.
+ * Industry comes from the Client Directory only; the tracker cell is used just while the directory is not loaded.
  */
-export function buildProposalLines(solutions, { industryOf } = {}) {
+export function buildProposalLines(solutions, { industryOf = clientIndustry } = {}) {
   const byId = new Map();
   (solutions || []).forEach(r => {
     const id = clean(r.proposalId);
@@ -166,7 +167,7 @@ export function buildProposalLines(solutions, { industryOf } = {}) {
         solNA: !solFull && vr.some(r => isNA(r.solutionValue)),   // Solution Value marked NA (no value by design)
         solValue,    // Solution Values only — used by the Solutioning tab (matches the Solution Tracker)
         pipeline: isLatest ? pipelineOf(clean(anchor.bdStatus) || f('bdStatus'), f('status')) : 'lost',
-        industry: clean(f('industry')) || clean(industryOf?.(client)) || industryFromConfig(client),
+        industry: clean(industryOf(client) ?? (clean(f('industry')) || industryFromConfig(client))),
         developmentCategory: f('developmentCategory'), engagementType: f('engagementType'),
         lineOfService: f('lineOfService'), typeOfService: f('typeOfService'),
         customization: customizationOf(f('programType')),

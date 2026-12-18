@@ -38,7 +38,6 @@ export const EC_RULES = {
     { key: 'startDate',   label: 'Start Date' },
     { key: 'endDate',     label: 'End Date' },
     { key: 'topic',       label: 'Topic / Program' },
-    { key: 'sector',      label: 'Sector' },
     { key: 'serviceType', label: 'Service Type' },
     { key: 'offering',    label: 'Offering' },
     { key: 'location',    label: 'Location (VILT / City)' },
